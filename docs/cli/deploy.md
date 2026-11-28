@@ -202,6 +202,7 @@ Settings in the machine file:
 ```yaml
 plugins:
   airstack/cloudflare:
+    image: cloudflare/cloudflared:2026.10.7
     tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}
     access:
       required: true          # default true: every public hostname needs Access

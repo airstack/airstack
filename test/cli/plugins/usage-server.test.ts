@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   compareVersions, maxVersion, newestDeployed, parseVersion, resolveUsageServer, shq,
 } from '../../../cli/plugins/cliproxyapi/usage-server'
-import { USAGE_SERVER_PIN } from '../../../cli/plugins/cliproxyapi/usage-server-pin'
 
 describe('usage-server versions', () => {
   it('parses and compares numerically', () => {
@@ -28,15 +27,18 @@ describe('resolveUsageServer', () => {
     expect(resolveUsageServer(undefined)).toBeNull()
   })
   it('fills defaults into the shared object', () => {
-    const raw: Record<string, unknown> = { uid: 1002, gid: 1002, transcriptsDir: '/t' }
+    const raw: Record<string, unknown> = { uid: 1002, gid: 1002, transcriptsDir: '/t', version: '0.1.2' }
     const us = resolveUsageServer(raw)!
-    expect(us.version).toBe(USAGE_SERVER_PIN)
-    expect(raw.version).toBe(USAGE_SERVER_PIN)
+    expect(us.version).toBe('0.1.2')
+    expect(raw.repo).toMatch(/usage-server/)
     expect(us.port).toBe(18090)
   })
+  it('requires a version (airstack pins none)', () => {
+    expect(() => resolveUsageServer({ uid: 1, gid: 1, transcriptsDir: '/t' })).toThrow(/usageServer.version is required/)
+  })
   it('requires uid, gid and transcriptsDir', () => {
-    expect(() => resolveUsageServer({ gid: 1, transcriptsDir: '/t' })).toThrow(/uid/)
-    expect(() => resolveUsageServer({ uid: 1, gid: 1 })).toThrow(/transcriptsDir/)
+    expect(() => resolveUsageServer({ gid: 1, transcriptsDir: '/t', version: '0.1.2' })).toThrow(/uid/)
+    expect(() => resolveUsageServer({ uid: 1, gid: 1, version: '0.1.2' })).toThrow(/transcriptsDir/)
     expect(() => resolveUsageServer({ uid: 1, gid: 1, transcriptsDir: '/t', version: 'main' })).toThrow(/1\.2\.3/)
   })
 })

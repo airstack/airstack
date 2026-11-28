@@ -87,6 +87,7 @@ plugins:
       #     TELEGRAM_BOT_TOKEN: \${HOSTALERT_TELEGRAM_BOT_TOKEN}
       #     TELEGRAM_CHAT_ID: \${HOSTALERT_TELEGRAM_CHAT_ID}
   # airstack/cloudflare:
+  #   image: cloudflare/cloudflared:<version>   # required: airstack pins no image versions
   #   tunnelToken: \${CLOUDFLARE_TUNNEL_TOKEN}
   #   access: { required: true, onDeploy: refuse, onScan: alert }
 
@@ -96,6 +97,8 @@ stacks: {}
 #    values: { port: 8080 }
 #  cliproxy:
 #    stack: airstack/cliproxy
+#    plugins:
+#      airstack/cliproxyapi: { image: "eceasy/cli-proxy-api:<version>" }
 `
 
 const STACKS_README = `# stacks/

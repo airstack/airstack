@@ -11,8 +11,7 @@
     "airstack": "bun cli/index.ts",
     "test": "bunx vitest run",
     "test:watch": "bunx vitest",
-    "typecheck": "bunx tsc --noEmit",
-    "bump-usage-server": "sh devutils/bump-usage-server.sh"
+    "typecheck": "bunx tsc --noEmit"
   },
   "dependencies": {
     "handlebars": "^4.7.8",

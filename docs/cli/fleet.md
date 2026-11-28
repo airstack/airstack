@@ -12,6 +12,7 @@ airstack fleet list
 airstack fleet show <machine>
 airstack fleet config <machine> [<instance>]
 airstack fleet check [<machine>... | '<pattern>' | --all]
+airstack fleet images [<machine>... | '<pattern>' | --all] [--offline]
 airstack fleet plugin <machine> <command> [args]
 airstack fleet update [<machine>... | '<pattern>' | --all]
 airstack fleet install <version> <machine>...
@@ -133,6 +134,8 @@ It checks:
 - Host ports: two services that publish the same host port.
 - Rootless Docker: no shared `airstack` network, no host port below 1024, no host networking.
 - Tailscale `ports` and `serve` entries that no stack publishes (warning).
+- Images: a built-in plugin without its `image` setting fails. An image with a floating tag
+  (`:latest` or no tag) is a warning (see [fleet images](#fleet-images)).
 - Unknown keys (warning).
 
 | Option | Meaning |
@@ -151,6 +154,63 @@ fail .airstack/secrets/web-1.jsonc CLOUDFLARE_TUNNEL_TOKEN: missing secret (refe
 $ echo $?
 2
 ```
+
+What it changes: nothing.
+
+## fleet images
+
+Shows the container image of each service, one row per service:
+
+- **fleet config**: the image the fleet config sets (from the rendered compose file)
+- **running**: the image of the container on the machine now (`same` when it matches)
+- **newest**: the newest version tag on Docker Hub (`-` for other registries)
+
+Under the table, a `->` line names each service with a floating tag, a change that the next
+deploy makes, or a newer version.
+
+### Image versions
+
+airstack pins no image versions. A version in airstack code gets old, and an airstack update
+would change what runs on your machines. The fleet config sets every image, so `git diff` in
+the fleet repo shows each version change:
+
+```yaml
+plugins:
+  airstack/cloudflare:
+    image: cloudflare/cloudflared:2026.10.7
+stacks:
+  cliproxy:
+    stack: airstack/cliproxy
+    plugins:
+      airstack/cliproxyapi:
+        image: eceasy/cli-proxy-api:v8.1.8
+        usageServer: { version: 0.1.2, ... }   # git tag of simple10/usage-server
+```
+
+- A built-in plugin without its image fails `fleet check` and deploy.
+- A floating tag (`:latest` or no tag) works, but `fleet check` and deploy warn: a later
+  deploy can run a different version, and a rollback cannot name the old one.
+- A version tag or a digest (`@sha256:...`) gives repeatable deploys.
+
+To update: change the tag in the machine file, `airstack deploy <machine>`, commit.
+
+| Option | Meaning |
+|---|---|
+| `<machine>...` | These machines. Patterns work. |
+| `--all` | All machines (the default). |
+| `--offline` | Fleet config only: no SSH, no registry. |
+
+```
+$ airstack fleet images web-1
+web-1
+  unit        service           fleet config                        running   newest
+  airstack    cloudflared       cloudflare/cloudflared:2026.10.7    same      2026.11.1
+  cliproxy    cli-proxy-api     eceasy/cli-proxy-api:v8.1.8         same      v8.1.8
+-> web-1 airstack/cloudflared: newer: 2026.11.1
+```
+
+The running image comes from `sudo docker ps`. A dev-user stack runs in that user's rootless
+Docker, which this does not read: its rows show `none`.
 
 What it changes: nothing.
 

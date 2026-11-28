@@ -5,19 +5,19 @@
 // copy config.yaml there once by hand (see docs/CLIPROXYAPI.md).
 //
 // Config schema (under plugins.cliproxyapi in machines/<m>.yaml or airstack.yaml):
-//   image: eceasy/cli-proxy-api:v8.0.80  # optional; default is pinned (bump deliberately)
+//   image: eceasy/cli-proxy-api:v8.1.8   # required: airstack pins no versions (airstack fleet images)
 //   memory: 1G                           # optional container memory limit
 //   usageServer:                         # optional: simple10/usage-server sidecar + proxy plugin mounts
 //     uid: 1002                          # required: UID/GID that can read transcriptsDir
 //     gid: 1002
 //     transcriptsDir: /home/deployuser/.claude/projects   # required: Claude Code transcripts (mounted read-only)
-//     version: 0.1.0                     # optional; default is the pin in usage-server-pin.ts
-//                                        #   (bun run bump-usage-server). Built ON the VPS from tag v<version>.
+//     version: 0.1.2                     # required: git tag v<version>, built ON the VPS
 //     repo: https://github.com/simple10/usage-server.git   # optional
 //     port: 18090                        # optional; loopback only
 //   See docs/CLIPROXYAPI.md ("usage-server") for what deploy does and does not do.
 
 import type { Plugin, DeployContext } from '../../types.js'
+import { requireImage } from '../../lib/images.js'
 import { resolveUsageServer, usageServerBuild, usageServerKeepOwner, usageServerPostSync } from './usage-server.js'
 
 async function postSyncHook(ctx: DeployContext): Promise<void> {
@@ -47,8 +47,10 @@ async function postSyncHook(ctx: DeployContext): Promise<void> {
 }
 
 export function register(config: unknown): Plugin {
-  // Fills defaults (version pin, repo, port) into the config object the templates read.
-  const us = resolveUsageServer((config as { usageServer?: unknown } | null)?.usageServer)
+  const c = (config ?? {}) as { image?: unknown; usageServer?: unknown }
+  requireImage('cliproxyapi', 'image', c.image, 'eceasy/cli-proxy-api')
+  // Fills defaults (repo, port) into the config object the templates read.
+  const us = resolveUsageServer(c.usageServer)
   const composeServices = [{
     name: 'cli-proxy-api',
     template: 'templates/cliproxyapi.docker-compose.yml.hbs',

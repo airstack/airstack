@@ -12,7 +12,7 @@
 // Deploy prints exact commands for those instead.
 
 import type { DeployContext } from '../../types.js'
-import { USAGE_SERVER_PIN, USAGE_SERVER_REPO } from './usage-server-pin.js'
+export const USAGE_SERVER_REPO = 'https://github.com/simple10/usage-server.git'
 
 export interface UsageServerConfig {
   version: string
@@ -56,9 +56,11 @@ export function shq(s: string): string {
 export function resolveUsageServer(raw: unknown): UsageServerConfig | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
-  o.version ??= USAGE_SERVER_PIN
   o.repo ??= USAGE_SERVER_REPO
   o.port ??= 18090
+  if (o.version === undefined || o.version === null || o.version === '') {
+    throw new Error('[cliproxyapi] usageServer.version is required: airstack pins no versions. Set it to a usage-server release, for example 0.1.2 (tags: github.com/simple10/usage-server/tags)')
+  }
   const version = String(o.version)
   if (!parseVersion(version)) throw new Error(`[cliproxyapi] usageServer.version "${version}" must look like 1.2.3`)
   const uid = Number(o.uid)
@@ -251,9 +253,9 @@ export async function usageServerBuild(ctx: DeployContext, us: UsageServerConfig
   const newest = newestDeployed(inst)
   if (newest && compareVersions(newest, us.version) > 0) {
     ctx.log.warn(
-      `[usage-server] the machine has v${newest}, but this checkout pins v${us.version}. ` +
+      `[usage-server] the machine has v${newest}, but the fleet config sets v${us.version}. ` +
       `This deploy runs the OLDER version ('up' recreates the container). ` +
-      `Update the pin first: bun run bump-usage-server ${newest}`,
+      `Set usageServer.version: ${newest} in the fleet config to keep it.`,
     )
   }
 

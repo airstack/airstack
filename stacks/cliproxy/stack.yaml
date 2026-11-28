@@ -4,7 +4,8 @@
 #     cliproxy:
 #       stack: airstack/cliproxy
 #       plugins:
-#         airstack/cliproxyapi: { memory: 1G }
+#         airstack/cliproxyapi: { image: eceasy/cli-proxy-api:v8.1.8, memory: 1G }
+# image is required: airstack pins no image versions (docs/cli/fleet.md, "Image versions").
 # Config + OAuth tokens are VPS-only state in <installDir>/.cliproxyapi/ (docs/CLIPROXYAPI.md).
 plugins:
   airstack/cliproxyapi: {}

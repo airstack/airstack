@@ -10,6 +10,8 @@ stacks:
     values: { port: 80 }
   cliproxy:
     stack: airstack/cliproxy
+    plugins:
+      airstack/cliproxyapi: { image: "eceasy/cli-proxy-api:v8.1.8" }
     user: devuser
   shared-root:
     stack: shared
