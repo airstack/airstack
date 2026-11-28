@@ -7,12 +7,12 @@
 // Config schema (under plugins.cliproxyapi in machines/<m>.yaml or airstack.yaml):
 //   image: eceasy/cli-proxy-api:v8.1.8   # required: airstack pins no versions (airstack fleet images)
 //   memory: 1G                           # optional container memory limit
-//   usageServer:                         # optional: simple10/usage-server sidecar + proxy plugin mounts
+//   usageServer:                         # optional: simple10/cliproxyapi-usage-server sidecar + proxy plugin mounts
 //     uid: 1002                          # required: UID/GID that can read transcriptsDir
 //     gid: 1002
 //     transcriptsDir: /home/deployuser/.claude/projects   # required: Claude Code transcripts (mounted read-only)
 //     version: 0.1.2                     # required: git tag v<version>, built ON the VPS
-//     repo: https://github.com/simple10/usage-server.git   # optional
+//     repo: https://github.com/simple10/cliproxyapi-usage-server.git   # optional
 //     port: 18090                        # optional; loopback only
 //   See docs/CLIPROXYAPI.md ("usage-server") for what deploy does and does not do.
 

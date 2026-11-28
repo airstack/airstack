@@ -1,4 +1,4 @@
-// usage-server (simple10/usage-server) support for the cliproxyapi plugin.
+// usage-server (simple10/cliproxyapi-usage-server) support for the cliproxyapi plugin.
 //
 // Everything is built ON the VPS, as the app user, from the pinned git tag.
 // This box only needs ssh. The VPS needs docker, git and network access.
@@ -12,7 +12,7 @@
 // Deploy prints exact commands for those instead.
 
 import type { DeployContext } from '../../types.js'
-export const USAGE_SERVER_REPO = 'https://github.com/simple10/usage-server.git'
+export const USAGE_SERVER_REPO = 'https://github.com/simple10/cliproxyapi-usage-server.git'
 
 export interface UsageServerConfig {
   version: string
@@ -59,7 +59,7 @@ export function resolveUsageServer(raw: unknown): UsageServerConfig | null {
   o.repo ??= USAGE_SERVER_REPO
   o.port ??= 18090
   if (o.version === undefined || o.version === null || o.version === '') {
-    throw new Error('[cliproxyapi] usageServer.version is required: airstack pins no versions. Set it to a usage-server release, for example 0.1.2 (tags: github.com/simple10/usage-server/tags)')
+    throw new Error('[cliproxyapi] usageServer.version is required: airstack pins no versions. Set it to a usage-server release, for example 0.1.2 (tags: github.com/simple10/cliproxyapi-usage-server/tags)')
   }
   const version = String(o.version)
   if (!parseVersion(version)) throw new Error(`[cliproxyapi] usageServer.version "${version}" must look like 1.2.3`)
@@ -209,6 +209,8 @@ async function ensureSource(ctx: DeployContext, us: UsageServerConfig): Promise<
     'set -e',
     `if [ ! -d ${shq(p.src + '/.git')} ]; then git clone -q --depth 1 --branch ${shq(tag)} ${shq(us.repo)} ${shq(p.src)}; exit 0; fi`,
     `cd ${shq(p.src)}`,
+    // The repo may have moved (renamed, or repo: changed): fetch from the configured URL.
+    `git remote set-url origin ${shq(us.repo)}`,
     `if [ -n "$(git status --porcelain)" ]; then echo DIRTY; exit 3; fi`,
     `git fetch -q --depth 1 origin ${shq(`refs/tags/${tag}:refs/tags/${tag}`)} --force`,
     `git checkout -q -f ${shq(tag)}`,

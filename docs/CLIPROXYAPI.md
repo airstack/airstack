@@ -77,7 +77,7 @@ The app user can still read what it owns. Splitting deploy and runtime accounts 
 
 ## usage-server (optional)
 
-[simple10/usage-server](https://github.com/simple10/usage-server) is a token
+[simple10/cliproxyapi-usage-server](https://github.com/simple10/cliproxyapi-usage-server) is a token
 usage and cost dashboard. A proxy plugin (`usage-server.so`) writes a spool
 folder. The `usage-server` container reads the spool and Claude Code
 transcripts. Enable it with `plugins.cliproxyapi.usageServer` (see
