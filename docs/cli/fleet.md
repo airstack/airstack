@@ -184,7 +184,7 @@ stacks:
     plugins:
       airstack/cliproxyapi:
         image: eceasy/cli-proxy-api:v8.1.8
-        usageServer: { version: 0.1.2, ... }   # git tag of simple10/usage-server
+        usageServer: { version: 0.1.2, ... }   # release of simple10/cliproxyapi-usage-server
 ```
 
 - A built-in plugin without its image fails `fleet check` and deploy.
