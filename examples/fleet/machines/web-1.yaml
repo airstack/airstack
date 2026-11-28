@@ -46,6 +46,7 @@ plugins:
   # You add the public hostnames (routes) in the Cloudflare dashboard. A route to the
   # hello stack: http://hello-whoami:8080
   airstack/cloudflare:
+    image: cloudflare/cloudflared:2026.10.7   # airstack pins no versions: set every image here
     tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}
     access:
       required: true             # every public hostname must be behind Cloudflare Access
@@ -74,4 +75,4 @@ stacks:
   # cliproxy:
   #   stack: airstack/cliproxy
   #   plugins:
-  #     airstack/cliproxyapi: { memory: 1G }
+  #     airstack/cliproxyapi: { image: eceasy/cli-proxy-api:v8.1.8, memory: 1G }

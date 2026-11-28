@@ -14,7 +14,7 @@ stack:
 host:
   hostname: myhost
 plugins:
-  cliproxyapi: {}
+  cliproxyapi: { image: "eceasy/cli-proxy-api:v8.1.8" }
   backup:
     destination: backups/
     sets:

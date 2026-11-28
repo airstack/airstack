@@ -75,7 +75,7 @@ describe('cloudflare access config', () => {
 
   it('writes the settings into the machine manifest at pre-stage', async () => {
     const { register } = await import('../../../cli/plugins/cloudflare/index')
-    const plugin = register({ access: { exempt: ['hooks.example.com', 'app.example.com/webhook'], onScan: 'stop' } })
+    const plugin = register({ image: 'cloudflare/cloudflared:2026.10.7', access: { exempt: ['hooks.example.com', 'app.example.com/webhook'], onScan: 'stop' } })
     const ctx: any = { config: { stack: { projectName: 'airstack' } }, manifest: { entries: {} } }
     await plugin.hooks!['pre-stage']!(ctx, {})
     expect(ctx.manifest.entries).toEqual({

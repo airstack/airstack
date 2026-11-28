@@ -38,7 +38,8 @@ the management UI); the app hot-reloads it.
      sudo mv /tmp/cpa/*.json /home/deploy/.cliproxyapi/auths/'
    ```
    Set `management.allow-remote: false` and keep `access.api-keys` set.
-2. Enable the plugin (`plugins.cliproxyapi: {}`) and tailnet port
+2. Enable the plugin with its image (`image: eceasy/cli-proxy-api:<version>`; airstack
+   pins no versions) and the tailnet port
    (`plugins.tailscale.ports: [8317]`), then `./stack-cli deploy`.
 3. Cloudflare Zero Trust → Tunnels → this tunnel → Public Hostname:
    `cliproxy.<domain>` → HTTP `localhost:8317`, plus a self-hosted Access
@@ -118,16 +119,9 @@ left alone, and deploy prints how to record or replace it.
 
 ### Pin and updates
 
-The pinned release is `USAGE_SERVER_PIN` in
-`cli/plugins/cliproxyapi/usage-server-pin.ts`. Update it:
-
-```bash
-bun run bump-usage-server            # newest vX.Y.Z tag on GitHub
-bun run bump-usage-server 0.2.0      # a specific tag
-bun run bump-usage-server --commit   # also commit
-```
-
-Then `./stack-cli deploy` builds the new tag on the VPS. Cut a release in the
+The fleet config sets the release: `usageServer.version` (required; airstack pins no
+versions). To update, set the new version in the machine file, then `airstack deploy
+<machine>` builds that tag on the VPS. Cut a release in the
 usage-server repo with `just release X.Y.Z` (or `scripts/release.sh X.Y.Z`).
 
 **Version guard.** If you change usage-server on the VPS (new image tag, newer

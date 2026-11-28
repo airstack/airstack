@@ -14,6 +14,7 @@ import {
   cmdVerify, cmdVerifyApiToken, cmdListTunnels, cmdCreateTunnel, cmdHelp,
 } from './commands.js'
 import { parseAccessConfig } from './access.js'
+import { requireImage } from '../../lib/images.js'
 import { accessGuard, CF_METRICS } from './deploy-guard.js'
 
 export { parseAccessConfig, type AccessConfig } from './access.js'
@@ -35,7 +36,9 @@ async function cfTunnelCommand(args: string[], ctx: PluginCommandContext): Promi
 
 export function register(config: unknown): Plugin {
   // Validate early: a bad access block fails `airstack fleet check` and deploy before anything runs.
-  const access = parseAccessConfig((config as { access?: unknown } | null)?.access)
+  const c = (config ?? {}) as { access?: unknown; image?: unknown }
+  requireImage('cloudflare', 'image', c.image, 'cloudflare/cloudflared')
+  const access = parseAccessConfig(c.access)
   return {
     name: 'cloudflare',
     scope: 'machine',

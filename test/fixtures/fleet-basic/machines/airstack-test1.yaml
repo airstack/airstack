@@ -22,6 +22,8 @@ plugins:
 stacks:
   cliproxy:
     stack: airstack/cliproxy
+    plugins:
+      airstack/cliproxyapi: { image: "eceasy/cli-proxy-api:v8.1.8" }
   devstack:
     stack: nodestack
     user: deployuser

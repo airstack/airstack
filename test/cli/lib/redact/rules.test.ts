@@ -62,7 +62,7 @@ describe('layer 2: plugin rules', () => {
 })
 
 describe('cliproxyapi rule', () => {
-  const plugin = register({})
+  const plugin = register({ image: 'eceasy/cli-proxy-api:v8.1.8' })
   const text = [
     'port: 8317',
     'remote-management:',

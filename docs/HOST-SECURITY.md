@@ -125,6 +125,7 @@ the machine's cloudflare plugin:
 ```yaml
 plugins:
   airstack/cloudflare:
+    image: cloudflare/cloudflared:2026.10.7
     tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}
     access:
       required: true        # default true: every public route must be behind Access

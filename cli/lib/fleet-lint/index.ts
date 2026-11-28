@@ -7,6 +7,7 @@
  *      host networking is not the machine's network
  *   4. host networking together with `ports:` (Docker ignores the ports)
  *   + tailscale `ports` / `serve` entries that name a port nothing publishes (warn only)
+ *   + images with a floating tag (`:latest` or no tag; warn only)
  *
  * Ports come from the RENDERED compose of each unit, the same way deploy renders it (plugin compose
  * services first, then the unit's compose template), parsed with js-yaml. Nothing is printed from the
@@ -30,6 +31,7 @@ import { lintUnit } from './networks.js'
 import { checkCollisions, type Published } from './ports.js'
 import { checkProjectsAndDirs } from './projects.js'
 import { checkTailscale } from './tailscale.js'
+import { checkImages } from './images.js'
 
 export { parsePortEntry } from './ports.js'
 
@@ -62,6 +64,7 @@ export async function lintMachine(fleet: Fleet, machine: Machine): Promise<Issue
     }
     if (!rendered.doc) continue
     lintUnit(unit, rendered.doc, rendered.serviceOwners, key, mFile, issues, published)
+    checkImages(rendered.doc, key, mFile, issues)
   }
 
   checkCollisions(published, mFile, issues)

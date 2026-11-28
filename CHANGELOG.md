@@ -17,6 +17,10 @@ The first public release.
 - One machine can run many instances of the same stack, each with its own compose project, run
   user and install dir.
 - `airstack init` creates a new fleet repo.
+- airstack pins no image versions: the fleet config sets every image (`image:` on the
+  cloudflare and cliproxyapi plugins, `usageServer.version`). A missing image fails; a floating
+  tag (`:latest`) warns. `airstack fleet images` shows the configured, running and newest
+  version of each image.
 
 ### Deploy
 

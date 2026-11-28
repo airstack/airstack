@@ -6,7 +6,7 @@
   # tailscale plugin (plugins.tailscale.ports).
   # config.yaml + auths/ live in {{stack.installDir}}/.cliproxyapi — VPS-only, never synced.
   cli-proxy-api:
-    image: {{#if plugins.cliproxyapi.image}}{{plugins.cliproxyapi.image}}{{else}}eceasy/cli-proxy-api:v8.0.80{{/if}}
+    image: {{plugins.cliproxyapi.image}}
     container_name: {{stack.projectName}}-cli-proxy-api
     restart: unless-stopped
     network_mode: host

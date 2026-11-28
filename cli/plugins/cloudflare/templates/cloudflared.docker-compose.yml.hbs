@@ -2,7 +2,7 @@
   # Metrics (/ready, /config) are reachable on the HOST at 127.0.0.1:20241 only; the host security
   # scan reads the live ingress rules from /config to check Cloudflare Access on every hostname.
   cloudflared:
-    image: cloudflare/cloudflared:2026.10.7
+    image: {{stack.cloudflared.image}}
     container_name: {{stack.projectName}}-cloudflared
     restart: unless-stopped
 {{#if stack.cloudflared.hostNetwork}}

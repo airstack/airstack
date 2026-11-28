@@ -142,7 +142,7 @@ function machineUnit(fleet: Fleet, machine: Machine): DeployUnit {
       runUserKind: 'stack',
       dockerSubnet: machine.host.dockerSubnet,
       airstack: { machine: machine.name, unit: MACHINE_UNIT, kind: 'machine' },
-      ...(plugins.cloudflare ? { cloudflared: { tunnelToken: String(cf.tunnelToken ?? ''), hostNetwork: Boolean(cf.hostNetwork) } } : {}),
+      ...(plugins.cloudflare ? { cloudflared: { image: String(cf.image ?? ''), tunnelToken: String(cf.tunnelToken ?? ''), hostNetwork: Boolean(cf.hostNetwork) } } : {}),
     },
     templates: { 'docker-compose.yml': { src: 'templates/compose.machine.yaml.hbs' } },
     plugins,
