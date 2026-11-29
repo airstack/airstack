@@ -51,6 +51,15 @@ export function parseRunning(text: string): Map<string, string> {
   return m
 }
 
+/** The running column: same, none, ?, the tag alone (same repository), or the whole image. */
+export function runningCell(r: ImageRow): string {
+  if (r.running === undefined) return '?'
+  if (r.running === '') return 'none'
+  if (r.running === r.config) return 'same'
+  const run = parseImage(r.running)
+  return run.repository === parseImage(r.config).repository && run.tag ? run.tag : r.running
+}
+
 /** Notes for one row (empty when all is well). */
 export function rowNotes(r: ImageRow): string[] {
   const notes: string[] = []
@@ -103,11 +112,11 @@ export async function fleetImages(fleet: Fleet, args: string[], out: Output): Pr
     out.info(`${name}`)
     const w = (s: string, n: number) => s.padEnd(n)
     const cw = Math.max(12, ...rows.map((r) => r.config.length)) + 2
-    const header = `  ${w('unit', 12)}${w('service', 18)}${w('fleet config', cw)}${offline ? '' : `${w('running', 10)}newest`}`
+    const rw = Math.max(7, ...rows.map((r) => runningCell(r).length)) + 2
+    const header = `  ${w('unit', 12)}${w('service', 18)}${w('fleet config', cw)}${offline ? '' : `${w('running', rw)}newest`}`
     out.info(header.trimEnd())
     for (const r of rows) {
-      const running = r.running === undefined ? '?' : r.running === '' ? 'none' : r.running === r.config ? 'same' : r.running
-      const line = `  ${w(r.unit, 12)}${w(r.service, 18)}${w(r.config || '(build)', cw)}${offline ? '' : `${w(running, 10)}${r.newest ?? '-'}`}`
+      const line = `  ${w(r.unit, 12)}${w(r.service, 18)}${w(r.config || '(build)', cw)}${offline ? '' : `${w(runningCell(r), rw)}${r.newest ?? '-'}`}`
       out.info(line.trimEnd())
     }
     for (const r of rows) {
