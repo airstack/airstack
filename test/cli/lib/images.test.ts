@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { compareTags, isFloating, newestOf, newestTag, parseImage, requireImage } from '../../../cli/lib/images'
 import { checkImages } from '../../../cli/lib/fleet-lint/images'
-import { parseRunning, rowNotes } from '../../../cli/commands/fleet-images'
+import { parseRunning, rowNotes, runningCell } from '../../../cli/commands/fleet-images'
 import type { Issue } from '../../../cli/lib/fleet'
 
 describe('parseImage / isFloating', () => {
@@ -62,6 +62,14 @@ describe('fleet check: floating tags warn', () => {
 describe('fleet images', () => {
   it('parses docker ps lines', () => {
     expect(parseRunning('airstack\tcloudflared\tcloudflare/cloudflared:2026.10.7\n\nbad line\n').get('airstack/cloudflared')).toBe('cloudflare/cloudflared:2026.10.7')
+  })
+  it('running column: same, none, ?, tag only for the same repository', () => {
+    const base = { unit: 'u', service: 's', config: 'x/y:v1.0.0' }
+    expect(runningCell({ ...base, running: 'x/y:v1.0.0' })).toBe('same')
+    expect(runningCell({ ...base, running: 'x/y:v0.9.0' })).toBe('v0.9.0')
+    expect(runningCell({ ...base, running: 'z/y:v1.0.0' })).toBe('z/y:v1.0.0')
+    expect(runningCell({ ...base, running: '' })).toBe('none')
+    expect(runningCell(base)).toBe('?')
   })
   it('notes: floating, pending change, newer version', () => {
     expect(rowNotes({ unit: 'u', service: 's', config: 'x/y:v1.0.0', running: 'x/y:v0.9.0', newest: 'v1.2.0' })).toEqual(['the next deploy changes it', 'newer: v1.2.0'])
