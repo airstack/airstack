@@ -99,7 +99,10 @@ describe('airstack deploy --stage', () => {
     const dir = join(root, '.airstack/deploy/airstack-test1')
     const compose = readFileSync(join(dir, 'cliproxy/docker-compose.yml'), 'utf8')
     expect(compose).toContain('container_name: cliproxy-cli-proxy-api')
-    expect(compose).toContain('/home/deploy/stacks/cliproxy/.cliproxyapi/config.yaml')
+    // The config is a directory mount (a single-file mount breaks on rename-saves).
+    expect(compose).toContain('- /home/deploy/stacks/cliproxy/.cliproxyapi/config:/CLIProxyAPI/config\n')
+    expect(compose).toContain('"-config", "/CLIProxyAPI/config/config.yaml"')
+    expect(compose).not.toContain('config.yaml:/CLIProxyAPI')
     expect(readFileSync(join(dir, 'devstack/etc/cron.d/devstack_backup'), 'utf8')).toMatch(/ deployuser \/home\/deployuser\/airstack\/devstack\/crons\/backup\.sh/)
     expect(existsSync(join(dir, 'airstack/docker-compose.yml'))).toBe(false) // no machine services in the fixture
   })

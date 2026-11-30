@@ -4,16 +4,21 @@
   #   tailnet peers              → 100.x     → "remote" → API only (allow-remote: false)
   # The public interface is closed by UFW; the tailnet port is opened by the
   # tailscale plugin (plugins.tailscale.ports).
-  # config.yaml + auths/ live in {{stack.installDir}}/.cliproxyapi — VPS-only, never synced.
+  # config/config.yaml + auths/ live in {{stack.installDir}}/.cliproxyapi — VPS-only, never synced.
+  # The config is mounted as a directory, not as a single file: a single-file bind mount
+  # follows the inode, so an editor that saves by rename (sed -i, many editors) would split
+  # the host copy from the container copy. plugins/ and logs/ resolve against the working
+  # dir (/CLIProxyAPI), so they keep their own mounts.
   cli-proxy-api:
     image: {{plugins.cliproxyapi.image}}
     container_name: {{stack.projectName}}-cli-proxy-api
     restart: unless-stopped
     network_mode: host
+    command: ["./CLIProxyAPI", "-config", "/CLIProxyAPI/config/config.yaml"]
     environment:
       - TZ={{host.timezone}}
     volumes:
-      - {{stack.installDir}}/.cliproxyapi/config.yaml:/CLIProxyAPI/config.yaml
+      - {{stack.installDir}}/.cliproxyapi/config:/CLIProxyAPI/config
       - {{stack.installDir}}/.cliproxyapi/auths:/root/.cli-proxy-api
       - {{stack.installDir}}/.cliproxyapi/logs:/CLIProxyAPI/logs
 {{#if plugins.cliproxyapi.usageServer}}

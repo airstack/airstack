@@ -23,7 +23,7 @@ airstack pull --help
 ## Terms
 
 - **Managed file**: a file that airstack knows on the machine. It is **rendered** (deploy writes
-  it) or **tracked** (the machine owns it, for example cliproxy's `.cliproxyapi/config.yaml`).
+  it) or **tracked** (the machine owns it, for example cliproxy's `.cliproxyapi/config/config.yaml`).
   See [machine.md](machine.md#config-history).
 - **Redacted**: secret values are replaced by short markers. A redacted diff never shows a secret.
 

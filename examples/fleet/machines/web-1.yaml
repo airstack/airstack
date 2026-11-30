@@ -84,7 +84,7 @@ stacks:
       port: 8081
 
   # Built-in stack: CLIProxyAPI on port 8317 (docs/CLIPROXYAPI.md). Before the first deploy, copy
-  # its config.yaml to <installDir>/.cliproxyapi/config.yaml on the machine, or deploy fails.
+  # its config.yaml to <installDir>/.cliproxyapi/config/config.yaml on the machine, or deploy fails.
   # cliproxy:
   #   stack: airstack/cliproxy
   #   plugins:

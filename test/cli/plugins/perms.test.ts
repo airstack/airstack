@@ -20,7 +20,7 @@ plugins:
     sets:
       cliproxyapi:
         sources:
-          - .cliproxyapi/config.yaml
+          - .cliproxyapi/config/config.yaml
 `
 
 let root = ''
@@ -64,6 +64,17 @@ describe('file permission hardening', () => {
     const raw = loadConfig(root).plugins['cliproxyapi']
     await registerProxy(raw).hooks!['post-sync']!(ctx, raw)
     expect(cmds.some(c => c.includes('find /home/deploy/.cliproxyapi/auths -type f -exec chmod 600'))).toBe(true)
+    expect(cmds.some(c => c.includes('sudo test -f /home/deploy/.cliproxyapi/config/config.yaml'))).toBe(true)
+    expect(cmds.some(c => c.includes('chmod 700 /home/deploy/.cliproxyapi /home/deploy/.cliproxyapi/config '))).toBe(true)
+  })
+
+  it('cliproxyapi post-sync names the move when only the old config.yaml exists', async () => {
+    const { ctx } = ctxWith((c) => ({ stdout: c.includes('test -f') ? 'old' : '' }))
+    const raw = loadConfig(root).plugins['cliproxyapi']
+    await registerProxy(raw).hooks!['post-sync']!(ctx, raw)
+    expect(ctx.errors).toHaveLength(1)
+    expect(ctx.errors[0]!.fatal).toBe(true)
+    expect(ctx.errors[0]!.message).toContain('sudo mv /home/deploy/.cliproxyapi/config.yaml /home/deploy/.cliproxyapi/config/config.yaml')
   })
 
   it('backup post-sync strips group/other access from the backups dir', async () => {
