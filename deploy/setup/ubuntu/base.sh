@@ -72,8 +72,13 @@ else
   useradd -m -s /bin/bash "${SUDO_USER}"
 fi
 
-# Always update password + sudo + SSH key (idempotent)
-echo "${SUDO_USER}:${SUDO_USER_PASSWORD}" | chpasswd
+# Always update password + sudo + SSH key (idempotent). A password locked on purpose
+# (host.ssh.password: locked, done by airstack fleet access) stays locked.
+if [ "${SUDO_USER_KEEP_LOCKED:-false}" = "true" ] && passwd -S "${SUDO_USER}" 2>/dev/null | awk '{ exit !($2 == "L") }'; then
+  echo "  ${SUDO_USER}: password stays locked (host.ssh.password: locked)"
+else
+  echo "${SUDO_USER}:${SUDO_USER_PASSWORD}" | chpasswd
+fi
 
 # Passwordless sudo (required for Claude automation)
 echo "${SUDO_USER} ALL=(ALL) NOPASSWD:ALL" > "/etc/sudoers.d/${SUDO_USER}"

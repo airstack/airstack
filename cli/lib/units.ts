@@ -75,6 +75,7 @@ function legacyHost(machine: Machine, runUser: string): LegacyHost {
     sshKey: h.ssh.key,
     sudoUser: h.users.sudo,
     sudoUserPassword: machine.secrets.SUDO_USER_PASSWORD ?? '',
+    sudoUserKeepLocked: h.access.sshPassword === 'locked',
     appUser: runUser,
     appUserPassword: '',
     devUsers: h.users.dev,

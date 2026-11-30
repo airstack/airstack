@@ -14,6 +14,8 @@ export interface HostConfig {
   /* User with passwordless sudo - same user as sshUser after hardening is complete */
   sudoUser: string
   sudoUserPassword: string
+  /** host.ssh.password: locked — base setup never sets a password on an admin whose password is locked. */
+  sudoUserKeepLocked?: boolean
   /* Stack owner (we suggest "stackroot"): runs the root Docker stack and owns deployed files.
    * Root-equivalent (docker group): no login shell, no SSH, no sudo; only the admin switches to it. */
   appUser: string
