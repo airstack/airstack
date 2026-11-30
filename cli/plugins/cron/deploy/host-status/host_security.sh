@@ -11,6 +11,7 @@
 #   host_security.sh --telegram   Print the Telegram-HTML "Security" section; last line is ISSUES=<n>
 #   host_security.sh --sample     Record current outbound TCP destinations (fast; for the 15-min cron)
 #   host_security.sh --access     Only the Cloudflare Access check (raw lines; the 15-min alerter uses it)
+#   host_security.sh --logins     Only the logins check (raw lines; deploy uses it)
 #   host_security.sh --help
 #
 # Output protocol: one finding per line, STATUS|label|detail, STATUS is OK, WARN, FAIL or INFO.
@@ -21,7 +22,7 @@
 #   SECURITY_BUILTIN=true                 [true]  false = run only the custom security.d checks
 #   SECURITY_SKIP="..."                   []      space list of built-in checks to skip:
 #        firewall tailscale reachability docker tunnel access cloudflared ssh sshsources
-#        accounts persistence secrets outbound processes updates custom
+#        accounts logins persistence secrets outbound processes updates custom
 #   SECURITY_DIR=...                      [$INSTALL_DIR/security.d]  custom check scripts (*.sh, executable)
 #   SECURITY_CHECK_TIMEOUT=20             [20]    seconds per custom check
 #   SECURITY_PUBLIC_PORTS="222/tcp"       [sshd ports from `sshd -T` (fallback 22) + 41641/udp if tailscale]
@@ -64,6 +65,7 @@ for arg in "$@"; do
     --telegram) MODE=telegram ;;
     --sample) MODE=sample ;;
     --access) MODE=access ;;
+    --logins) MODE=logins ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
@@ -102,7 +104,7 @@ CRON_DIR="${SECURITY_CRON_DIR:-/etc/cron.d}"
 MANIFEST_DIR="${STACKS_MANIFEST_DIR:-/etc/airstack/stacks}"
 NOW="${SECURITY_NOW:-$(date +%s)}"
 
-ALL_CHECKS="firewall tailscale reachability docker tunnel access cloudflared ssh sshsources accounts persistence secrets outbound processes updates"
+ALL_CHECKS="firewall tailscale reachability docker tunnel access cloudflared ssh sshsources accounts logins persistence secrets outbound processes updates"
 
 # --- Knob validation (a typo must fail loudly, not silently weaken a check) ---
 die() { echo "host_security: ERROR: $*" >&2; exit 2; }
@@ -957,6 +959,204 @@ check_accounts() {
   return 0
 }
 
+# --- logins: console login, su, SSH admin password, privileged accounts (docs/ACCESS.md) ---------
+# Settings come from the machine manifest (ACCESS_*), written by deploy from the machine file. No
+# ACCESS_CONSOLE in any manifest (an older deploy) = the check does nothing.
+
+manifest_value() {  # KEY -> value from the first manifest that has it; exit 1 when none has it
+  local m
+  for m in "$MANIFEST_DIR"/*.env; do
+    [[ -f "$m" ]] || continue
+    if grep -q "^$1=" "$m" 2>/dev/null; then grep "^$1=" "$m" | head -1 | cut -d= -f2-; return 0; fi
+  done
+  return 1
+}
+
+pw_status() {  # USER -> P (password), L (locked), NP (none), or "" (no such user)
+  local s
+  s=$(run_cmd "passwd_S.$1" 5 passwd -S "$1") || return 0
+  awk 'NR == 1 { print $2 }' <<<"$s"
+}
+
+# user<TAB>kind<TAB>value lines: kind = sudo (all | command path), docker (group | systemd), keys.
+privileged_facts() {
+  local pw grp f u files=()
+  pw=$(fpath passwd /etc/passwd); grp=$(fpath group /etc/group)
+  if [[ -n "$FIX" ]]; then [[ -f "$FIX/sudoers" ]] && files=("$FIX/sudoers")
+  else
+    [[ -r /etc/sudoers ]] && files+=(/etc/sudoers)
+    for f in /etc/sudoers.d/*; do [[ -f "$f" && -r "$f" ]] && files+=("$f"); done
+  fi
+  if (( ${#files[@]} > 0 )); then
+    cat "${files[@]}" 2>/dev/null | awk -v grp="$grp" -v pw="$pw" '
+      BEGIN {
+        while ((getline l < grp) > 0) { split(l, g, ":"); members[g[1]] = g[4]; gid[g[1]] = g[3] }
+        while ((getline l < pw) > 0) { split(l, p, ":"); prim[p[4]] = prim[p[4]] " " p[1] }
+      }
+      /^[[:space:]]*(#|$)/ { next }
+      /^[[:space:]]*(Defaults|User_Alias|Cmnd_Alias|Host_Alias|Runas_Alias|@include|#include)/ { next }
+      {
+        who = $1; rest = $0; sub(/^[^=]*=/, "", rest)
+        gsub(/\([^)]*\)/, "", rest); gsub(/[A-Z_]+:/, "", rest)
+        n = split(rest, cmds, ",")
+        users = who
+        if (substr(who, 1, 1) == "%") { gname = substr(who, 2); users = members[gname]; gsub(/,/, " ", users); users = users prim[gid[gname]] }
+        m = split(users, us, " ")
+        for (i = 1; i <= m; i++) {
+          if (us[i] == "") continue
+          for (j = 1; j <= n; j++) {
+            c = cmds[j]; gsub(/^[[:space:]]+/, "", c); split(c, w, /[[:space:]]+/)
+            if (w[1] != "") print us[i] "\tsudo\t" (w[1] == "ALL" ? "all" : w[1])
+          }
+        }
+      }'
+  fi
+  [[ -r "$grp" ]] && awk -F: '$1 == "docker" { n = split($4, m, ","); for (i = 1; i <= n; i++) if (m[i] != "") print m[i] "\tdocker\tgroup" }' "$grp"
+  # systemd units that add the docker group to their user (root-equivalent while they run)
+  local udir; udir=$(fpath units /etc/systemd/system)
+  for f in "$udir"/*.service; do
+    [[ -f "$f" ]] || continue
+    if grep -qE '^[[:space:]]*SupplementaryGroups=(.*[[:space:]])?docker([[:space:]]|$)' "$f" 2>/dev/null; then
+      u=$(sed -nE 's/^[[:space:]]*User=([^[:space:]]+).*/\1/p' "$f" | head -1)
+      printf '%s\tdocker\tsystemd\n' "${u:-root}"
+    fi
+  done
+  # accounts with SSH keys
+  if [[ -n "$FIX" ]]; then [[ -f "$FIX/keys_users" ]] && sed '/^$/d; s/$/\tkeys\tyes/' "$FIX/keys_users"
+  else
+    awk -F: '$3 == 0 || ($3 >= 1000 && $3 < 65534) { print $1 "\t" $6 }' "$pw" 2>/dev/null | while IFS=$'\t' read -r u f; do
+      [[ -s "$f/.ssh/authorized_keys" ]] && grep -qv '^[[:space:]]*\(#\|$\)' "$f/.ssh/authorized_keys" 2>/dev/null && printf '%s\tkeys\tyes\n' "$u"
+    done
+  fi
+  return 0
+}
+
+check_logins() {
+  local con; con=$(manifest_value ACCESS_CONSOLE) || return 0
+  [[ -n "$con" ]] || return 0
+  local sshu su sshpw roles accounts cuser="" pw
+  sshu=$(manifest_value ACCESS_SSH_USER); su=$(manifest_value ACCESS_SU); sshpw=$(manifest_value ACCESS_SSH_PASSWORD)
+  roles=$(manifest_value ACCESS_ROLES); accounts=$(manifest_value ACCESS_ACCOUNTS)
+  pw=$(fpath passwd /etc/passwd)
+
+  # 1. console login
+  case "$con" in
+    undeclared) emit WARN logins:console "no console login declared (host.console in the machine file; false = opt out)" ;;
+    none) emit INFO logins:console "none (host.console: false)" ;;
+    external:*|managed:*)
+      cuser="${con#*:}"
+      local st problems="" home
+      if ! grep -q "^$cuser:" "$pw" 2>/dev/null; then emit FAIL logins:console "$cuser does not exist: no console login"
+      else
+        st=$(pw_status "$cuser")
+        [[ "$st" == P ]] || problems+="no usable password (${st:-unknown}), so a console login is not possible; "
+        if [[ "$con" == managed:* ]]; then
+          local csudo ttys cssh sline sd
+          csudo=$(manifest_value ACCESS_CONSOLE_SUDO); ttys=$(manifest_value ACCESS_CONSOLE_TTYS); cssh=$(manifest_value ACCESS_CONSOLE_SSH)
+          if [[ "$cssh" == false ]]; then
+            privileged_facts | awk -F'\t' -v u="$cuser" '$1 == u && $2 == "keys" { f = 1 } END { exit !f }' && problems+="has SSH keys; "
+            sd=$(sshd_t); if ! grep -qiE "^denyusers( .*)? $cuser( |$)" <<<"$sd" \
+              && ! { grep -qi '^allowusers ' <<<"$sd" && ! grep -qiE "^allowusers( .*)? $cuser( |$)" <<<"$sd"; }; then problems+="can log in over SSH (not in DenyUsers, AllowUsers not set); "; fi
+          fi
+          sline=$(privileged_facts | awk -F'\t' -v u="$cuser" '$1 == u && $2 == "sudo"' | head -1)
+          case "$csudo" in
+            none) [[ -n "$sline" ]] && problems+="has sudo (host.console.sudo: none); " ;;
+            *) [[ -z "$sline" ]] && problems+="has no sudo rule (host.console.sudo: $csudo); " ;;
+          esac
+          if [[ -n "$ttys" ]]; then
+            local ac pl; ac=$(fpath access_conf /etc/security/access.conf); pl=$(fpath pam_login /etc/pam.d/login)
+            grep -qE "^-:$cuser:ALL EXCEPT $ttys\$" "$ac" 2>/dev/null || problems+="login is not limited to $ttys (access.conf); "
+            grep -qE '^[[:space:]]*account[[:space:]]+[a-z]+[[:space:]]+pam_access\.so' "$pl" 2>/dev/null || problems+="pam_access is off for console logins (/etc/pam.d/login); "
+          fi
+        fi
+        if [[ -n "$problems" ]]; then emit WARN logins:console "$cuser: ${problems%; }"
+        elif [[ "$con" == managed:* ]]; then emit OK logins:console "$cuser: password set${ttys:+, only on $ttys}$([[ "${cssh:-}" == false ]] && printf ', no SSH')"
+        else emit OK logins:console "$cuser: password set (set up by hand)"; fi
+      fi ;;
+    *) emit WARN logins:console "unknown setting '$con'" ;;
+  esac
+
+  # 2. su
+  if [[ "$su" == wheel ]]; then
+    if grep -qE '^[[:space:]]*auth[[:space:]]+required[[:space:]]+pam_wheel\.so' "$(fpath pam_su /etc/pam.d/su)" 2>/dev/null; then emit OK logins:su "only the sudo group may use su"
+    else emit WARN logins:su "any user with a password may use su (host.su: wheel, but pam_wheel is off)"; fi
+  fi
+
+  # 3. SSH admin password
+  if [[ "$sshpw" == locked && -n "$sshu" ]]; then
+    local s; s=$(pw_status "$sshu")
+    if [[ "$s" == P ]]; then emit WARN logins:ssh-password "$sshu has a password (host.ssh.password: locked)"
+    else emit OK logins:ssh-password "$sshu: password locked"; fi
+  fi
+
+  # 4. privileged accounts: every one must be an airstack role or declared in host.accounts
+  privileged_facts | awk -F'\t' -v roles="$roles" -v accts="$accounts" -v cuser="$cuser" -v sshu="$sshu" '
+    function load(spec, into_kind,   n, i, e, u, kv, m, j, p) {
+      n = split(spec, e, " ")
+      for (i = 1; i <= n; i++) {
+        if (e[i] == "") continue
+        u = substr(e[i], 1, index(e[i], ":") - 1); kv = substr(e[i], index(e[i], ":") + 1)
+        known[u] = 1; if (into_kind == "acct") declared[u] = 1
+        m = split(kv, p, ",")
+        for (j = 1; j <= m; j++) {
+          if (p[j] ~ /^docker=/) { d = substr(p[j], 8); if (d != "none" && (wdock[u] == "" || wdock[u] == "none")) wdock[u] = d; else if (wdock[u] == "") wdock[u] = d }
+          if (p[j] ~ /^sudo=/) { s = substr(p[j], 6); if (s == "all" || s == "any") wsudo[u] = s; else if (s != "none" && wsudo[u] != "all" && wsudo[u] != "any") wsudo[u] = wsudo[u] "|" s }
+        }
+      }
+    }
+    BEGIN { load(roles, "role"); load(accts, "acct") }
+    { u = $1; seen[u] = 1
+      if ($2 == "sudo") { if ($3 == "all") gsudo[u] = "all"; else if (gsudo[u] != "all") gsudo[u] = gsudo[u] "|" $3 }
+      if ($2 == "docker") gdock[u] = (gdock[u] == "" ? $3 : gdock[u] "+" $3)
+      if ($2 == "keys") gkeys[u] = 1 }
+    function norm(s,   n, a, i, out, k) {
+      if (s == "all" || s == "any") return s
+      n = split(s, a, "|"); delete uniq
+      for (i = 1; i <= n; i++) if (a[i] != "") uniq[a[i]] = 1
+      out = ""; for (k in uniq) out = out (out == "" ? "" : " ") k
+      return sortw(out)
+    }
+    function sortw(s,   n, a, i, j, t, out) {
+      n = split(s, a, " ")
+      for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) if (a[j] < a[i]) { t = a[i]; a[i] = a[j]; a[j] = t }
+      out = ""; for (i = 1; i <= n; i++) out = out (i > 1 ? " " : "") a[i]
+      return out
+    }
+    function desc(u,   d) {
+      d = ""
+      if (gsudo[u] != "") d = d "sudo " (gsudo[u] == "all" ? "ALL" : norm(gsudo[u]))
+      if (gdock[u] != "") d = d (d == "" ? "" : ", ") "docker (" gdock[u] ")"
+      if (gkeys[u]) d = d (d == "" ? "" : ", ") "SSH keys"
+      return d
+    }
+    END {
+      for (u in seen) {
+        if (u == "root") continue
+        if (!(u in known)) {
+          if (gkeys[u] && gsudo[u] == "" && gdock[u] == "" && u == sshu) continue
+          printf "WARN\tundeclared privileged account %s: %s (declare it in host.accounts)\n", u, desc(u); continue
+        }
+        if (wsudo[u] != "any" && gsudo[u] != "") {
+          got = norm(gsudo[u]); want = norm(wsudo[u] == "" ? "" : wsudo[u])
+          if (got != want) printf "WARN\t%s has sudo %s, expected %s\n", u, (got == "all" ? "ALL" : got), (want == "" ? "none" : (want == "all" ? "ALL" : want))
+        } else if (wsudo[u] != "any" && wsudo[u] != "" && declared[u] && gsudo[u] == "") printf "WARN\t%s has no sudo, expected %s\n", u, (wsudo[u] == "all" ? "ALL" : norm(wsudo[u]))
+        if (wdock[u] != "any" && gdock[u] != "" && gdock[u] != wdock[u]) printf "WARN\t%s has docker (%s), expected %s\n", u, gdock[u], (wdock[u] == "" ? "none" : wdock[u])
+        if (gkeys[u] && u != sshu && !declared[u]) printf "WARN\t%s has SSH keys but is not the SSH admin\n", u
+        ok[u] = desc(u)
+      }
+      for (u in declared) if (!(u in seen) && wdock[u] != "none" && wdock[u] != "") printf "WARN\tdeclared account %s has no docker access (expected %s)\n", u, wdock[u]
+      n = 0; for (u in ok) if (ok[u] != "") n++
+      printf "OK\t%d privileged account(s) as declared\n", n
+    }' | {
+      local st msg warned=0 okline=""
+      while IFS=$'\t' read -r st msg; do
+        if [[ "$st" == WARN ]]; then emit WARN logins:accounts "$msg"; warned=1; else okline="$msg"; fi
+      done
+      (( warned )) || emit OK logins:accounts "$okline"
+    }
+  return 0
+}
+
 # item<TAB>hash lines for the persistence baseline (names only ever leave this function, never contents).
 persist_items() {
   if [[ -n "$FIX" ]]; then [[ -f "$FIX/persist_items" ]] && cat "$FIX/persist_items"; return 0; fi
@@ -1250,6 +1450,10 @@ tg_title() {  # LABEL STATUS
     accounts) echo "Accounts" ;;
     accounts:docker) echo "Docker group" ;;
     accounts:sudo) echo "Passwordless sudo" ;;
+    logins:console) echo "Console login" ;;
+    logins:su) echo "su" ;;
+    logins:ssh-password) echo "SSH admin password" ;;
+    logins:accounts) echo "Privileged accounts" ;;
     persistence) echo "Keys, sudoers, services" ;;
     secrets) echo "Secret files" ;;
     outbound) echo "Outbound connections" ;;
@@ -1318,6 +1522,10 @@ if [[ "$MODE" == sample ]]; then
 fi
 if [[ "$MODE" == access ]]; then
   skipped access || check_access
+  exit 0
+fi
+if [[ "$MODE" == logins ]]; then
+  check_logins
   exit 0
 fi
 

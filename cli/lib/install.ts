@@ -8,6 +8,7 @@
  *
  * Sequence (each step is safe to re-run):
  *   base → harden (phase 1: final port opened, bootstrap port still open) → docker → rootless → verify
+ *   → login access (host.console / host.su; airstack fleet access --apply)
  *   → REBOOT, wait for SSH on the final port (proves sshd + firewall come back after a restart)
  *   → harden --finalize (bootstrap port closed, AllowUsers = admin only)
  *   → check: final port answers, bootstrap port refuses
@@ -20,6 +21,7 @@ import type { DeployUnit } from './units.js'
 import { testSSHConnection } from './remote-script.js'
 import { sshConfigFromHost } from './ssh.js'
 import { upsertSecret } from './secrets-writer.js'
+import { accessRun } from './access/apply.js'
 import { runVpsSetup, SetupFailed, type SetupStep } from '../vps-setup.js'
 import type { Config, SSHConfig } from '../types.js'
 import type { Output } from './output.js'
@@ -102,6 +104,19 @@ export async function runInstall(
     const c = await connect()
     if (!c) return { ok: false, note: 'no SSH connection' }
     if (!(await run(step, c))) return { ok: false, note: `setup ${step} failed` }
+  }
+
+  // 1b. Login access (console user, su) as declared. The SSH admin keeps its password until a
+  //     console login is verified (host.console.verified), so the machine is never without one.
+  const acc = m.host.access
+  if (acc.console.kind === 'managed' || acc.su !== undefined || acc.sshPassword !== undefined) {
+    out.info(`${name}: login access …`)
+    const r = await accessRun(fleet, m, { apply: true })
+    for (const l of r.lines) {
+      const t = `${name}: ${l.text}`
+      if (l.level === 'ok') out.ok(t); else if (l.level === 'next') out.next(t); else if (l.level === 'warn') out.warn(t); else out.fail(t)
+    }
+    if (!r.ok) return { ok: false, note: 'login access failed' }
   }
 
   if (!moves) {

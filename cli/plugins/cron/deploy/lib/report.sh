@@ -74,6 +74,8 @@ fix_for() {
     "Firewall"*) printf '%s' 'sudo ufw status verbose' ;;
     "SSH"*|"Failed logins"*) printf '%s' 'sudo sshd -T | grep -Ei "^(port|permitrootlogin|passwordauthentication)"' ;;
     "Keys, sudoers, services"*) printf '%s' 'nothing, if you made this change: the next run accepts it' ;;
+    "Console login"*|"su"|"SSH admin password"*) printf '%s' 'airstack fleet access <machine> (plan), then --apply (docs/ACCESS.md)' ;;
+    "Privileged accounts"*) printf '%s' 'declare the account in host.accounts, or remove its rights (docs/ACCESS.md)' ;;
     *": restarting"|*": stopped"|"Unexpected restarting"*) printf '%s' 'airstack machine status, then airstack machine logs <unit>' ;;
     *) printf '' ;;
   esac

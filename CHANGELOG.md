@@ -17,6 +17,13 @@ The first public release.
 - One machine can run many instances of the same stack, each with its own compose project, run
   user and install dir.
 - `airstack init` creates a new fleet repo.
+- Login access: `host.console` (the provider console / KVM login: managed, `managed: false`, or
+  `false`), `host.su`, `host.ssh.password` and `host.accounts`. No code defaults: the machine
+  template writes every value. `airstack fleet access <machine> [--apply]` applies them with a
+  backup, a rollback timer and a new-login check; `--install` runs it for a new machine. Deploy and
+  the daily report check them (`logins`), including privileged accounts that are not declared.
+- A YAML date in fleet config (for example `verified: 2026-11-30`) stays a date. Before, it became
+  an empty mapping.
 - airstack pins no image versions: the fleet config sets every image (`image:` on the
   cloudflare and cliproxyapi plugins, `usageServer.version`). A missing image fails; a floating
   tag (`:latest`) warns. `airstack fleet images` shows the configured, running and newest

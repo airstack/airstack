@@ -24,8 +24,11 @@ export interface MergeResult {
   origins: Map<string, string>
 }
 
+/** A mapping from YAML/JSON. Not a Date (an unquoted YAML date) or another class instance. */
 export function isPlainObject(v: unknown): v is Plain {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false
+  const proto = Object.getPrototypeOf(v)
+  return proto === Object.prototype || proto === null
 }
 
 export function joinPath(base: string, key: string): string {

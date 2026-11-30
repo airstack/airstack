@@ -12,6 +12,7 @@ airstack fleet list
 airstack fleet show <machine>
 airstack fleet config <machine> [<instance>]
 airstack fleet check [<machine>... | '<pattern>' | --all]
+airstack fleet access <machine> [--apply] [--reset-password]
 airstack fleet images [<machine>... | '<pattern>' | --all] [--offline]
 airstack fleet plugin <machine> <command> [args]
 airstack fleet update [<machine>... | '<pattern>' | --all]
@@ -134,6 +135,8 @@ It checks:
 - Host ports: two services that publish the same host port.
 - Rootless Docker: no shared `airstack` network, no host port below 1024, no host networking.
 - Tailscale `ports` and `serve` entries that no stack publishes (warning).
+- Login access: `host.console` missing is a warning (set it, or `false` to opt out); bad
+  `console`, `su`, `ssh.password` or `accounts` values fail ([ACCESS.md](../ACCESS.md)).
 - Images: a built-in plugin without its `image` setting fails. An image with a floating tag
   (`:latest` or no tag) is a warning (see [fleet images](#fleet-images)).
 - Unknown keys (warning).
@@ -156,6 +159,32 @@ $ echo $?
 ```
 
 What it changes: nothing.
+
+## fleet access
+
+Shows, or with `--apply` applies, the login access settings of one machine: the console (KVM)
+user, `su`, the SSH admin's password. Plain deploy never changes these. See
+[ACCESS.md](../ACCESS.md) for the settings, the safety steps (backup, rollback timer, a new SSH
+login must work) and how to set up a console login.
+
+| Option | Meaning |
+|---|---|
+| `--apply` | Change the machine. Without it: the plan only. |
+| `--reset-password` | Set the console password again (from its secret). |
+
+```
+$ airstack fleet access web-1
+web-1: login access (plan only; --apply changes the machine)
+->   web-1: would create the console user kvmroot
+->   web-1: would set the console password of kvmroot
+->   web-1: would deny SSH logins for kvmroot (/etc/ssh/sshd_config.d/10-airstack-console.conf)
+->   web-1: would give kvmroot sudo (password)
+->   web-1: would limit kvmroot to console logins on tty1 ttyS0 (access.conf)
+->   web-1: would limit su to the sudo group (pam_wheel in /etc/pam.d/su)
+->   airstack fleet access web-1 --apply
+```
+
+What it changes: nothing without `--apply`.
 
 ## fleet images
 

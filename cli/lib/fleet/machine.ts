@@ -7,12 +7,24 @@ import { mergeLayers, isPlainObject, type Plain } from '../merge.js'
 import { parseYamlWithRefs, resolveRefs } from '../vars.js'
 import type { Fleet, HostConfig, Issue, Machine, StackInstance } from './types.js'
 import { normalizeHost } from './host.js'
+import { accessIssues, parseAccess } from './access.js'
 import { resolvePluginRef, resolveStackRef } from './refs.js'
 import { loadSecrets } from './secrets.js'
 import { DEFAULT_MACHINE_ROOT, NAME_RE, errMsg, rel } from './util.js'
 
 const STACK_KEYS = new Set(['user', 'installDir', 'composeProject', 'values', 'templates', 'plugins', 'deploy'])
 const MACHINE_KEYS = new Set(['machine', 'host', 'root', 'plugins', 'stacks'])
+
+/** The console user must be its own account (a managed one also not the SSH admin). */
+function checkAccessUsers(host: HostConfig, add: (key: string, message: string) => void): void {
+  const c = host.access.console
+  if (c.kind !== 'managed' && c.kind !== 'external') return
+  const u = host.users
+  if (c.user === u.stack || u.dev.includes(c.user)) add('host.console.user', `'${c.user}' is the stack user or a dev user; the console login needs its own account`)
+  if (c.kind === 'managed' && (c.user === host.ssh.user || c.user === u.sudo)) {
+    add('host.console.user', `'${c.user}' is the SSH admin. Use another user, or managed: false to only check an existing login`)
+  }
+}
 
 interface ParsedFile {
   file: string
@@ -79,6 +91,10 @@ export function loadMachine(fleet: Fleet, name: string): Machine {
 
   const host = normalizeHost((m.host ?? {}) as Plain, name)
   if (!host.ip && !host.hostname) issues.push({ level: 'fail', file: mFile, key: 'host.ip', message: 'host.ip or host.hostname is required' })
+  const acc = accessIssues(mFile)
+  host.access = parseAccess((m.host ?? {}) as Plain, acc.add)
+  checkAccessUsers(host, acc.add)
+  issues.push(...acc.issues)
   const machineRoot = typeof m.root === 'string' ? m.root : DEFAULT_MACHINE_ROOT
   if (!isAbsolute(machineRoot)) issues.push({ level: 'fail', file: mFile, key: 'root', message: 'must be an absolute path' })
 
