@@ -199,6 +199,8 @@ airstack is agent-first. An agent can use it without special prompts:
 | What goes where on a machine | [docs/LAYOUT.md](docs/LAYOUT.md) |
 | Host security checks and the Access guard | [docs/HOST-SECURITY.md](docs/HOST-SECURITY.md) |
 | Login access: console (KVM) user, su, privileged accounts | [docs/ACCESS.md](docs/ACCESS.md) |
+| Secrets encrypted at rest (age), unlock sources, 1Password | [docs/SECRETS.md](docs/SECRETS.md) |
+| What airstack protects, and what not | [SECURITY.md](SECURITY.md) |
 | Telegram alerts and the daily report | [docs/TELEGRAM.md](docs/TELEGRAM.md) |
 | Write your own plugins | [docs/plugin-guide.md](docs/plugin-guide.md) |
 | Changes per version | [CHANGELOG.md](CHANGELOG.md) |

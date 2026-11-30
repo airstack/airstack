@@ -34,6 +34,7 @@ The global `--fleet` has no effect on `init`.
 | `plugins/README.md` | How fleet plugins work. | 644 |
 | `templates/README.md` | How template overrides work. | 644 |
 | `.airstack/secrets/_fleet.jsonc` | `{}` with comments. | 600 |
+| `~/.config/airstack/keys/<fleet>.key` | The secrets key (outside the repo). Its public key goes into `airstack.yaml` (`secrets.recipients`). `--no-encryption` skips it and writes `secrets.encryption: none`. See [SECRETS.md](../SECRETS.md). | 600 |
 
 `.airstack/` and `.airstack/secrets/` get mode 700.
 

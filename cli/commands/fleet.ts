@@ -28,6 +28,12 @@ Container logs: airstack ssh <machine> -- sudo docker logs --tail 100 <container
 
 export async function fleetCommand(args: string[], fleetPath: string, out: Output): Promise<number> {
   const [sub, ...rest] = args
+  // These connect to machines, so they need the real secret values (unlock first).
+  const online = ['access', 'plugin', 'update', 'install'].includes(sub) || (sub === 'images' && !rest.includes('--offline'))
+  if (online) {
+    const { ensureUnlocked } = await import('../lib/secrets/gate.js')
+    if (!(await ensureUnlocked(fleetPath, out))) return EXIT.FAIL
+  }
   const fleet = loadFleet(fleetPath)
   switch (sub) {
     case 'list': return list(fleet, out)
@@ -207,8 +213,8 @@ async function pluginCmd(fleet: Fleet, args: string[], out: Output): Promise<num
         updateConfig: (dotPath: string) => {
           throw new Error(`updateConfig(${dotPath}) is not supported for fleet machines yet: put the value in .airstack/secrets/${m.name}.jsonc`)
         },
-        saveSecret: (key: string, value: string) => {
-          upsertSecret(fleet.root, m.name, key, value)
+        saveSecret: async (key: string, value: string) => {
+          await upsertSecret(fleet.root, m.name, key, value)
           return relative(process.cwd(), secretsFile(fleet.root, m.name))
         },
       })

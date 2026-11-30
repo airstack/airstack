@@ -15,6 +15,7 @@ These verbs run on your own computer (the controller).
 | `init [<dir>]` | Creates a new fleet repo skeleton. Needs no fleet. | [init.md](init.md) |
 | `fleet list \| show \| config \| check \| plugin \| update \| install` | Reads and checks the fleet repo. Runs plugin commands. Puts an airstack version on machines. | [fleet.md](fleet.md) |
 | `deploy <machines>` | Deploys machines. `--install` sets up a fresh box. | [deploy.md](deploy.md) |
+| `secrets status \| init \| encrypt \| rekey \| set \| decrypt` | Fleet secrets encrypted at rest (age). | [../SECRETS.md](../SECRETS.md) |
 | `pull <machine>` | Copies the live config of a machine to the fleet repo and shows the differences. | [pull.md](pull.md) |
 | `status [<machines>]` | Shows the containers of each stack instance on each machine. | [status-ssh.md](status-ssh.md) |
 | `ssh <machine> [-- <command>]` | Opens SSH to a machine, or runs one command there. | [status-ssh.md](status-ssh.md) |

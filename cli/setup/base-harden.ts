@@ -21,7 +21,7 @@ export async function cmdBase(ctx: SetupContext) {
   // The admin user gets the SSH public key that pairs with host.sshKey.
   const authorizedKey = resolveAuthorizedKey(config)
   // Passwords are generated once and persisted to the machine secrets file so re-runs are idempotent.
-  const sudoPassword = ensurePassword(persistSecret, 'SUDO_USER_PASSWORD', config.host.sudoUserPassword)
+  const sudoPassword = await ensurePassword(persistSecret, 'SUDO_USER_PASSWORD', config.host.sudoUserPassword)
   // The stack owner has no login: its password stays locked unless one was set (legacy).
   const appPassword = config.host.appUserPassword
 
@@ -129,10 +129,10 @@ function resolveAuthorizedKey(config: Config): string {
 }
 
 /** Return the given password, or generate a strong one and persist it to the machine secrets file. */
-function ensurePassword(persistSecret: (key: string, value: string) => void, envVar: string, current: string): string {
+async function ensurePassword(persistSecret: (key: string, value: string) => Promise<void>, envVar: string, current: string): Promise<string> {
   if (current) return current
   const generated = randomBytes(18).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24)
-  persistSecret(envVar, generated)
+  await persistSecret(envVar, generated)
   console.log(`  Generated ${envVar} and saved it to the machine secrets file`)
   return generated
 }

@@ -7,6 +7,7 @@
  * another; a failed machine does not stop the others. Exit 0 ok, 1 warnings, 2 any failure, 3 usage.
  */
 
+import { isLockedValue } from '../../lib/secrets/age.js'
 import { execFileSync } from 'node:child_process'
 import { join, relative } from 'node:path'
 import { loadFleet, loadMachine, selectTargets, type Fleet } from '../../lib/fleet.js'
@@ -66,6 +67,12 @@ export async function deployCommand(args: string[], fleetPath: string, version: 
 
 async function deployMachine(fleet: Fleet, name: string, f: Flags, version: string, out: Output): Promise<{ ok: boolean; note: string }> {
   const m = loadMachine(fleet, name)
+  // Never deploy a stand-in: the CLI unlocks before deploy, so this only trips on a bug.
+  const locked = m.secretsUsed.filter((n) => isLockedValue(m.secrets[n] ?? ''))
+  if (locked.length) {
+    out.fail(`${name}: secrets still locked: ${locked.join(', ')}`)
+    return { ok: false, note: 'secrets locked' }
+  }
   const issues = [...m.issues, ...(await checkPluginScopes(fleet, m)), ...(await lintMachine(fleet, m))]
   for (const i of issues) {
     const where = i.key ? `${i.file} ${i.key}` : i.file

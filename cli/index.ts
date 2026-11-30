@@ -29,6 +29,7 @@ const VERBS: (VerbSpec & { description: string })[] = [
   { name: 'status', requires: 'controller', needsFleet: true, description: 'containers per stack instance on each machine' },
   { name: 'ssh', requires: 'controller', needsFleet: true, mutating: true, description: 'ssh <machine> [-- <command>]' },
   { name: 'pull', requires: 'controller', needsFleet: true, description: 'copy a machine\'s live config here; show box edits (redacted)' },
+  { name: 'secrets', requires: 'controller', needsFleet: true, mutating: true, description: 'status | init | encrypt | decrypt | set: fleet secrets at rest (age)' },
   { name: 'machine', requires: 'node', mutating: true, description: 'this node: status | check | report | logs | config | history | apply | rollback' },
 ]
 
@@ -75,6 +76,12 @@ if (!gate.ok) {
   out.fail(gate.reason)
   if (verb.needsFleet && mode.mode === 'controller') out.next(`airstack --fleet <path> ${verbName} …`)
   process.exit(EXIT.USAGE)
+}
+
+// Verbs that use real secret values unlock the fleet first (secrets at rest: docs/SECRETS.md).
+if (['deploy', 'status', 'ssh', 'pull'].includes(verb.name) && mode.fleetPath) {
+  const { ensureUnlocked } = await import('./lib/secrets/gate.js')
+  if (!(await ensureUnlocked(mode.fleetPath, out))) process.exit(EXIT.FAIL)
 }
 
 switch (verb.name) {
@@ -131,13 +138,17 @@ switch (verb.name) {
     const { pullCommand } = await import('./commands/pull.js')
     process.exit(await pullCommand(args, mode.fleetPath!, out))
   }
+  case 'secrets': {
+    const { secretsCommand } = await import('./commands/secrets.js')
+    process.exit(await secretsCommand(args, mode.fleetPath!, out))
+  }
   case 'machine': {
     const { machineCommand } = await import('./commands/machine/index.js')
     process.exit(machineCommand(args, out))
   }
   case 'init': {
     const { initCommand } = await import('./commands/init.js')
-    process.exit(initCommand(args, out))
+    process.exit(await initCommand(args, out))
   }
 }
 

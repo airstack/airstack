@@ -1,5 +1,6 @@
 // Fleet root loading: read airstack.yaml, find machine files, and pick target machines.
 
+import { checkSecretsAtRest } from '../secrets/check.js'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Plain } from '../merge.js'
@@ -29,6 +30,7 @@ export function loadFleet(root: string): Fleet {
     }
   }
   const machines = discoverMachines(root, issues)
+  if (existsSync(markerFile)) issues.push(...checkSecretsAtRest(root))
   return { root, name: name || 'fleet', versionPin, machines, issues }
 }
 
