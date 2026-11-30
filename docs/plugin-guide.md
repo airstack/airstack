@@ -19,7 +19,7 @@ cli/plugins/{name}/
   deploy/           — Files deployed to VPS via rsync (scripts, configs)
   docker/           — Dockerfile templates (NOT deployed, used as build inputs)
   crons/            — Cron script shims/templates
-  templates/        — Handlebars templates registered for stage processing
+  templates/        — templates (.hbs, syntax in TEMPLATES.md) registered for stage processing
 ```
 
 ## Core Conventions
@@ -68,7 +68,7 @@ for (const [name, app] of Object.entries(apps)) {
 
 ### 4. Template context = enriched Config
 
-Templates receive the Config object directly. No separate `templateContext` bag.
+Templates receive the Config object directly. No separate `templateContext` bag. Syntax: [TEMPLATES.md](TEMPLATES.md).
 
 ```handlebars
 {{! Access config paths directly }}

@@ -202,6 +202,7 @@ airstack is agent-first. An agent can use it without special prompts:
 | Secrets encrypted at rest (age), unlock sources, 1Password | [docs/SECRETS.md](docs/SECRETS.md) |
 | What airstack protects, and what not | [SECURITY.md](SECURITY.md) |
 | Telegram alerts and the daily report | [docs/TELEGRAM.md](docs/TELEGRAM.md) |
+| Template syntax (.hbs files) | [docs/TEMPLATES.md](docs/TEMPLATES.md) |
 | Write your own plugins | [docs/plugin-guide.md](docs/plugin-guide.md) |
 | Changes per version | [CHANGELOG.md](CHANGELOG.md) |
 

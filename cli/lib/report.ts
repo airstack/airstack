@@ -10,12 +10,12 @@
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
-import Handlebars from 'handlebars'
+import { compileTemplate } from './template/index.js'
 import * as yaml from 'js-yaml'
 import { resolveFileOptional } from './resolve-file.js'
 import type { DeployContext } from '../types.js'
 
-const FALLBACK_TEMPLATE = `# 📦 Deploy Report
+export const FALLBACK_TEMPLATE = `# 📦 Deploy Report
 
 > ⚠️ Report template not found. Showing raw deploy data.
 
@@ -113,7 +113,7 @@ export function renderReport(ctx: DeployContext, logDir?: string): string {
     .sort((a, b) => (a.report!.order ?? 50) - (b.report!.order ?? 50))
     .map(p => {
       try {
-        const tmpl = Handlebars.compile(p.report!.template, { noEscape: true })
+        const tmpl = compileTemplate(p.report!.template, `${p.name} report`)
         return {
           name: p.name,
           title: p.report!.title,
@@ -145,7 +145,7 @@ export function renderReport(ctx: DeployContext, logDir?: string): string {
     templateSrc = FALLBACK_TEMPLATE
   }
 
-  const tmpl = Handlebars.compile(templateSrc, { noEscape: true })
+  const tmpl = compileTemplate(templateSrc, reportTemplatePath)
   const rendered = tmpl(report.data)
 
   // 5. Write to destination (restricted perms — report may contain gateway tokens)

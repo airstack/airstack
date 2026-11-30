@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { resolve } from 'node:path'
+import { cpSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { loadFleet, loadMachine, type Issue } from '../../../cli/lib/fleet'
 import { lintMachine, parsePortEntry } from '../../../cli/lib/fleet-lint'
 
@@ -38,6 +40,14 @@ describe('parsePortEntry', () => {
 })
 
 describe('lintMachine', () => {
+  it('fails on template syntax the renderer does not support, with the file and line', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'lint-tmpl-'))
+    cpSync(LINT, root, { recursive: true })
+    writeFileSync(join(root, 'stacks/web/compose.yaml.hbs'), 'services:\n  web:\n    image: {{upper stack.values.port}}\n')
+    const fails = lines(await lint(root, 'clean'), 'fail')
+    expect(fails).toContain("stacks.web-a: template error: compose.yaml.hbs: line 3: helpers are not supported: '{{upper stack.values.port}}' (syntax: docs/TEMPLATES.md)")
+  })
+
   it('is clean when binds do not overlap and tailscale names published ports', async () => {
     expect(await lint(LINT, 'clean')).toEqual([])
   })

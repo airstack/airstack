@@ -3,7 +3,7 @@
 
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import Handlebars from 'handlebars'
+import { renderTemplate, TemplateError } from '../template/index.js'
 import yaml from 'js-yaml'
 import { isPlainObject, type Plain } from '../merge.js'
 import { loadPluginRef } from '../fleet-check.js'
@@ -16,6 +16,8 @@ export interface Rendered {
   /** Compose service name → plugin ref that contributed it. */
   serviceOwners: Map<string, string>
   error?: string
+  /** The error is in template syntax: deploy would fail too. */
+  templateError?: boolean
 }
 
 /** Render a unit's compose like deploy stage does (no enrichment hooks run). */
@@ -45,9 +47,9 @@ export async function renderCompose(fleet: Fleet, unit: DeployUnit): Promise<Ren
       if (!existsSync(p)) continue // deploy stage reports it
       let block: string
       try {
-        block = Handlebars.compile(readFileSync(p, 'utf8'), { noEscape: true })(ctx)
+        block = renderTemplate(readFileSync(p, 'utf8'), ctx, svc.template)
       } catch (e) {
-        return { serviceOwners, error: `${ref} service ${svc.name}: ${short(e)}` }
+        return { serviceOwners, error: `${ref} service ${svc.name}: ${short(e)}`, templateError: e instanceof TemplateError }
       }
       blocks.push(block)
       try {
@@ -67,10 +69,10 @@ export async function renderCompose(fleet: Fleet, unit: DeployUnit): Promise<Ren
   let text: string
   try {
     text = entry.src.endsWith('.hbs')
-      ? Handlebars.compile(readFileSync(src, 'utf8'), { noEscape: true })(ctx)
+      ? renderTemplate(readFileSync(src, 'utf8'), ctx, entry.src)
       : readFileSync(src, 'utf8')
   } catch (e) {
-    return { serviceOwners, error: short(e) }
+    return { serviceOwners, error: short(e), templateError: e instanceof TemplateError }
   }
   try {
     const doc = yaml.load(text)
