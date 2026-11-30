@@ -9,7 +9,7 @@
 
 import { existsSync, statSync, cpSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import Handlebars from 'handlebars'
+import { renderTemplate } from '../lib/template/index.js'
 import type { DeployContext } from '../types.js'
 import { stage as runStage } from '../lib/stage.js'
 import { processTemplates } from '../lib/template-engine.js'
@@ -38,8 +38,7 @@ export async function stage(ctx: DeployContext): Promise<void> {
         continue
       }
       const tmplSrc = readFileSync(tmplPath, 'utf-8')
-      const tmpl = Handlebars.compile(tmplSrc, { noEscape: true })
-      pluginServiceBlocks.push(tmpl(templateContext))
+      pluginServiceBlocks.push(renderTemplate(tmplSrc, templateContext, `[${plugin.name}] ${svc.template}`))
     }
   }
   ;(templateContext.compose as Record<string, unknown>).pluginServices = pluginServiceBlocks.join('\n')

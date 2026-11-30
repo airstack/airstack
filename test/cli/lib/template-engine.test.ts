@@ -144,7 +144,7 @@ describe('processTemplates', () => {
     expect(out).not.toContain('SHOULD_NOT_APPEAR')
   })
 
-  it('uses noEscape for Handlebars (does not HTML-escape special chars)', () => {
+  it('does not HTML-escape special chars', () => {
     mkdirSync(join(projectRoot, 'templates'), { recursive: true })
     writeFileSync(
       join(projectRoot, 'templates', 'script.hbs'),

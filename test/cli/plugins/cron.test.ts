@@ -79,7 +79,7 @@ describe('cron plugin: register()', () => {
     expect(plugin.report!.order).toBe(30)
   })
 
-  it('report template contains a Handlebars table for cron entries', () => {
+  it('report template contains a template table for cron entries', () => {
     const plugin = register(null)
     expect(plugin.report!.template).toContain('cron.entries')
     expect(plugin.report!.template).toContain('Name')
@@ -977,7 +977,7 @@ describe('cron plugin: stage hook copies cron scripts to .deploy/crons/', () => 
     expect(readFileSync(dest, 'utf-8')).toBe('#!/bin/bash\necho "backing up"')
   })
 
-  it('renders a .hbs script with Handlebars and writes it without .hbs extension', async () => {
+  it('renders a .hbs script and writes it without .hbs extension', async () => {
     const stack = makeStackWithCron(`
     defaultTimezone: America/Chicago
     crons:

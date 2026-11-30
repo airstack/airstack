@@ -404,7 +404,7 @@ describe('renderReport: edge cases', () => {
       name: 'bad-template',
       report: {
         title: 'Bad Section',
-        template: '{{#if}}missing close{{/wrong}}',  // invalid Handlebars
+        template: '{{#if}}missing close{{/wrong}}',  // invalid template
         order: 10,
       },
     }

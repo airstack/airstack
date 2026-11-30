@@ -22,6 +22,9 @@ The first public release.
   Unlock sources: env, keyCommand (e.g. 1Password with Touch ID), macOS Keychain, a key file, a
   passphrase prompt. A key inside the fleet repo fails `fleet check`. New fleets (`airstack init`)
   are encrypted by default. See docs/SECRETS.md and SECURITY.md.
+- Templates (`.hbs`) render with airstack's own renderer, not Handlebars: the same syntax subset
+  and byte-identical output, five fewer dependencies. Unsupported syntax (helpers, partials, `../`)
+  stops with the file and line, and `fleet check` fails on it. See docs/TEMPLATES.md.
 - No code defaults for settings that change a machine: `root`, `host.users.sudo`,
   `host.users.stack`, `host.ssh.port` and `host.dockerSubnet` are required. The machine template
   writes them. The template's dev account is `devuser`.

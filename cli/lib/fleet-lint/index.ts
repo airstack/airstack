@@ -58,6 +58,10 @@ export async function lintMachine(fleet: Fleet, machine: Machine): Promise<Issue
   for (const unit of units) {
     const rendered = await renderCompose(fleet, unit)
     const key = unit.kind === 'machine' ? 'plugins' : `stacks.${unit.name}`
+    if (rendered.templateError) {
+      issues.push({ level: 'fail', file: mFile, key, message: `template error: ${rendered.error} (syntax: docs/TEMPLATES.md)` })
+      continue
+    }
     if (rendered.error) {
       issues.push({ level: 'warn', file: mFile, key, message: `cannot read the rendered compose file (${rendered.error}). Port and network checks skip this ${unit.kind === 'machine' ? 'machine project' : 'stack'}.` })
       continue

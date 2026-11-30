@@ -21,7 +21,7 @@ import { DEFAULT_MANIFEST_DIR } from '../../lib/paths.js'
 import { parseScheduleTime as _parseScheduleTime } from '../../lib/schedule-time.js'
 import { mkdirSync, writeFileSync, chmodSync, readFileSync, cpSync, readdirSync, existsSync } from 'node:fs'
 import { join, basename, dirname } from 'node:path'
-import Handlebars from 'handlebars'
+import { renderTemplate } from '../../lib/template/index.js'
 import { resolveFileOptional } from '../../lib/resolve-file.js'
 import { BUILTIN_PLUGINS_DIR } from '../../lib/core.js'
 
@@ -312,8 +312,7 @@ async function stageHook(ctx: DeployContext, raw: unknown): Promise<void> {
     // Copy/render the resolved script
     if (resolvedPath && isHbs) {
       const tmplSrc = readFileSync(resolvedPath, 'utf-8')
-      const tmpl = Handlebars.compile(tmplSrc, { noEscape: true })
-      writeFileSync(join(cronsDeployDir, deployScriptName), tmpl({ ...entry.vars, stack: ctx.config.stack, host: ctx.config.host }))
+      writeFileSync(join(cronsDeployDir, deployScriptName), renderTemplate(tmplSrc, { ...entry.vars, stack: ctx.config.stack, host: ctx.config.host }, resolvedPath))
     } else if (resolvedPath) {
       cpSync(resolvedPath, join(cronsDeployDir, deployScriptName))
     } else {

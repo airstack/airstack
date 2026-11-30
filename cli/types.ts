@@ -327,7 +327,7 @@ export interface DeployContext {
 
 export interface ReportSection {
   title: string
-  template: string // raw Handlebars template
+  template: string // raw template (.hbs syntax, docs/TEMPLATES.md)
   order?: number // sort hint (default 50, lower = earlier in report)
 }
 
