@@ -53,6 +53,8 @@ const MACHINE_EXAMPLE = `# Example machine. To use it:
 #   4. Run: airstack fleet check
 # airstack reads only machines/<name>.yaml and machines/<name>/machine.yaml. It ignores this file.
 #
+# airstack has no defaults for settings that change a machine: every one is written out here,
+# so an airstack update never changes your machines.
 # This file describes the FINISHED machine. \`airstack deploy web-1 --install\` gets a fresh box there.
 machine: web-1
 
@@ -60,18 +62,19 @@ host:
   hostname: web-1
   ip: 192.0.2.10                 # or a secret: ip: \${WEB1_IP}
   timezone: UTC
+  dockerSubnet: 10.200.0.0/24    # the shared Docker network (required)
   ssh:
     user: adminroot              # the admin who runs deploys (default: users.sudo)
-    port: 222                    # SSH port after setup (default 222)
+    port: 222                    # SSH port after setup (required)
     key: ~/.ssh/id_ed25519       # private key on this controller
     password: locked             # lock the SSH admin's password once the console login is verified (locked | keep)
     # bootstrapPort: 22          # a fresh box answers here (default 22) ...
     # bootstrapUser: root        # ... as this user (default root)
   users:
-    sudo: adminroot              # admin: sudo + SSH key
-    stack: stackroot             # stack owner: root Docker daemon, no login
-    dev: []                      # dev accounts, each with its own rootless Docker
-    admins: [adminroot]          # may run \`airstack machine ...\` on the box without full sudo
+    sudo: adminroot              # SSH admin: full sudo + SSH key (required)
+    stack: stackroot             # stack owner: root Docker daemon, no login (required)
+    dev: [devuser]               # dev accounts, each with its own rootless Docker ([] = none)
+    admins: [devuser]            # may run \`airstack machine ...\` on the box without full sudo
   # Login access (docs/ACCESS.md). airstack has no defaults here: every value is written out, so an
   # airstack update never changes a machine's logins. Deploy only checks these; to apply them:
   #   airstack fleet access web-1 --apply   (--install does it for a new machine)
@@ -87,7 +90,7 @@ host:
   accounts: {}                   # accounts set up outside airstack (checked, never changed), e.g.
   #   ci-admin: { origin: my-ci, system: true, docker: systemd, sudo: none }
 
-# root: /srv/airstack            # machine root (default /srv/airstack)
+root: /srv/airstack              # machine root (required)
 
 # Machine-level plugins. Built-in plugins always start with airstack/.
 plugins:

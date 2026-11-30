@@ -16,7 +16,7 @@ this layout, not the older "one app user does everything" layout.
 |---|---|---|---|---|---|
 | Admin | `adminroot` | SSH key | yes | via `sudo` | nothing day to day; deploys and fixes |
 | Stack owner | `stackroot` | none (`nologin`, locked) | no | root daemon (`docker` group) | the machine root (`/srv/airstack`), `.cliproxyapi`, cron env files, state |
-| Dev account | `deployuser` | none; admin runs `sudo -iu deployuser` | no | its **own rootless** daemon | its home, Homebrew, project checkouts |
+| Dev account | `devuser` | none; admin runs `sudo -iu devuser` | no | its **own rootless** daemon | its home, Homebrew, project checkouts |
 
 ## Why
 
@@ -40,8 +40,8 @@ In `.env`:
 ```
 SUDO_USER=adminroot
 APP_USER=stackroot          # stack owner
-DEV_USERS=deployuser        # space-separated; more accounts allowed
-BREW_OWNER=deployuser       # optional, see Homebrew
+DEV_USERS=devuser        # space-separated; more accounts allowed
+BREW_OWNER=devuser       # optional, see Homebrew
 ```
 
 ```bash

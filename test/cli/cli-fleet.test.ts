@@ -46,7 +46,7 @@ describe('airstack CLI', () => {
   it('a fleet plugin without a scope gets a warning (exit 1)', () => {
     mkdirSync(join(root, 'plugins/noscope'))
     writeFileSync(join(root, 'plugins/noscope/index.ts'), 'export function register() { return { name: "noscope" } }\n')
-    writeFileSync(join(root, 'machines/ops2/machine.yaml'), 'machine: ops2\nhost: { ip: 203.0.113.20 }\nplugins:\n  noscope: {}\n')
+    writeFileSync(join(root, 'machines/ops2/machine.yaml'), 'machine: ops2\nroot: /srv/airstack\nhost: { ip: 203.0.113.20, console: false, dockerSubnet: 10.200.0.0/24, ssh: { port: 222 }, users: { sudo: adminroot, stack: stackroot } }\nplugins:\n  noscope: {}\n')
     const r = run(['fleet', 'check', 'ops2'], root)
     expect(r.out).toMatch(/^warn .*noscope declares no scope/m)
     expect(r.code).toBe(1)

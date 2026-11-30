@@ -14,7 +14,7 @@
 // The code lives in ./fleet/. This file re-exports it so importers keep one path.
 
 export { CORE_ROOT, BUILTIN_PLUGINS_DIR, BUILTIN_STACKS_DIR } from './core.js'
-export { BUILTIN_PREFIX, DEFAULT_MACHINE_ROOT } from './fleet/util.js'
+export { BUILTIN_PREFIX, TEMPLATE_MACHINE_ROOT } from './fleet/util.js'
 export * from './fleet/types.js'
 export * from './fleet/discover.js'
 export * from './fleet/secrets.js'

@@ -17,6 +17,9 @@ The first public release.
 - One machine can run many instances of the same stack, each with its own compose project, run
   user and install dir.
 - `airstack init` creates a new fleet repo.
+- No code defaults for settings that change a machine: `root`, `host.users.sudo`,
+  `host.users.stack`, `host.ssh.port` and `host.dockerSubnet` are required. The machine template
+  writes them. The template's dev account is `devuser`.
 - Login access: `host.console` (the provider console / KVM login: managed, `managed: false`, or
   `false`), `host.su`, `host.ssh.password` and `host.accounts`. No code defaults: the machine
   template writes every value. `airstack fleet access <machine> [--apply]` applies them with a

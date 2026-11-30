@@ -4,7 +4,8 @@ import { relative } from 'node:path'
 
 export const BUILTIN_PREFIX = 'airstack/'
 /** Machine root when the machine file sets none (plans/phase-1.md: /srv is for data a host serves). */
-export const DEFAULT_MACHINE_ROOT = '/srv/airstack'
+/** The machine root the template writes (not a default: `root` is required in a machine file). */
+export const TEMPLATE_MACHINE_ROOT = '/srv/airstack'
 
 export const NAME_RE = /^[a-z][a-z0-9-]*$/
 

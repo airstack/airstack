@@ -231,7 +231,7 @@ The marker lists the instances that deploy put on the machine. When an instance 
 the machine file, deploy warns on every run:
 
 ```
-warn web-1/hello-dev: removed from the machine file but still deployed (/home/deployuser/airstack/hello-dev)
+warn web-1/hello-dev: removed from the machine file but still deployed (/home/devuser/airstack/hello-dev)
 ->   airstack deploy web-1 --prune
 ```
 
