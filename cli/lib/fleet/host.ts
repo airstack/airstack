@@ -31,5 +31,7 @@ export function normalizeHost(h: Plain, machine: string): HostConfig {
       admins: Array.isArray(users.admins) ? users.admins.map(String) : [],
     },
     dockerSubnet: String(h.dockerSubnet ?? '10.200.0.0/24'),
+    // Filled by loadMachine (parseAccess), which also reports its issues.
+    access: { console: { kind: 'undeclared' }, accounts: {} },
   }
 }

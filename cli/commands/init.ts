@@ -64,6 +64,7 @@ host:
     user: adminroot              # the admin who runs deploys (default: users.sudo)
     port: 222                    # SSH port after setup (default 222)
     key: ~/.ssh/id_ed25519       # private key on this controller
+    password: locked             # lock the SSH admin's password once the console login is verified (locked | keep)
     # bootstrapPort: 22          # a fresh box answers here (default 22) ...
     # bootstrapUser: root        # ... as this user (default root)
   users:
@@ -71,6 +72,20 @@ host:
     stack: stackroot             # stack owner: root Docker daemon, no login
     dev: []                      # dev accounts, each with its own rootless Docker
     admins: [adminroot]          # may run \`airstack machine ...\` on the box without full sudo
+  # Login access (docs/ACCESS.md). airstack has no defaults here: every value is written out, so an
+  # airstack update never changes a machine's logins. Deploy only checks these; to apply them:
+  #   airstack fleet access web-1 --apply   (--install does it for a new machine)
+  console:                       # the provider console (KVM) login: the way in when SSH fails
+    user: kvmroot
+    passwordSecret: KVMROOT_PASSWORD   # generated on first apply, kept in .airstack/secrets
+    sudo: password               # password | nopasswd | none
+    loginFrom: [tty1, ttyS0]     # only these console ttys; [] = no limit
+    ssh: false                   # never an SSH login
+    verified: ""                 # date you logged in once at the console (YYYY-MM-DD)
+  # console: false               # opt out: no console login
+  su: wheel                      # only the sudo group may use su (off = no limit)
+  accounts: {}                   # accounts set up outside airstack (checked, never changed), e.g.
+  #   ci-admin: { origin: my-ci, system: true, docker: systemd, sudo: none }
 
 # root: /srv/airstack            # machine root (default /srv/airstack)
 

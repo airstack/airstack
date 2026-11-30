@@ -10,6 +10,7 @@ host:
     user: adminroot              # the admin who runs deploys (default: users.sudo)
     port: 222                    # SSH port after setup (default 222)
     key: ~/.ssh/id_ed25519       # private key on this controller; --install copies the public key
+    password: locked             # lock the SSH admin's password once the console login is verified
     # A fresh box answers on bootstrapPort as bootstrapUser. --install moves SSH to `port`,
     # reboots, and closes bootstrapPort only when `port` answers after the reboot.
     # bootstrapPort: 22          # default 22
@@ -19,6 +20,17 @@ host:
     stack: stackroot             # stack owner: root Docker daemon, no login (docs/LAYOUT.md)
     dev: [deployuser]            # dev accounts: each gets its own rootless Docker
     admins: [adminroot]          # group airstack-admin: may run `airstack machine ...` on the box
+  # Login access (docs/ACCESS.md). No airstack defaults: every value is written out. Deploy only
+  # checks these; `airstack fleet access web-1 --apply` applies them (--install does it too).
+  console:                       # provider console (KVM) login: the way in when SSH fails
+    user: kvmroot
+    passwordSecret: KVMROOT_PASSWORD   # generated on first apply
+    sudo: password               # password | nopasswd | none
+    loginFrom: [tty1, ttyS0]     # only these console ttys; [] = no limit
+    ssh: false                   # never an SSH login
+    verified: ""                 # date of your first console login (YYYY-MM-DD)
+  su: wheel                      # only the sudo group may use su
+  accounts: {}                   # accounts set up outside airstack: checked, never changed
 
 # root: /srv/airstack            # machine root (default /srv/airstack)
 

@@ -61,7 +61,8 @@ function deepMerge(target: AnyObject, source: AnyObject): AnyObject {
  * sibling references (paths without dots, e.g. `$defaults`).
  */
 function walk(node: unknown, originalRoot: unknown, originalParent?: AnyObject): unknown {
-  if (node === null || typeof node !== 'object' || Array.isArray(node)) {
+  // Dates (unquoted YAML dates) are values, not mappings.
+  if (node === null || typeof node !== 'object' || Array.isArray(node) || node instanceof Date) {
     return node
   }
 

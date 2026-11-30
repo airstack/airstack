@@ -383,6 +383,23 @@ function usesHostScripts(config: unknown): boolean {
   return Object.keys(crons).some((name) => name.startsWith('host_'))
 }
 
+/**
+ * After deploy: the logins check (console login, su, SSH admin password, privileged accounts) on the
+ * machine. Read-only. Problems are warnings: deploy never changes login access (airstack fleet access).
+ */
+async function loginsCheck(ctx: DeployContext): Promise<void> {
+  if (!ctx.remote || (ctx.config.stack as { airstack?: { kind?: string } }).airstack?.kind !== 'machine') return
+  const script = `${ctx.config.stack.installDir}/plugins/cron/host-status/host_security.sh`
+  const r = await ctx.remote.run(`sudo bash ${script} --logins 2>/dev/null`)
+  if (r.exitCode !== 0) return
+  for (const line of r.stdout.split('\n')) {
+    const [st, label, detail] = line.split('|')
+    if (st === 'WARN' || st === 'FAIL') {
+      ctx.errors.push({ phase: 'post-deploy', fatal: false, message: `${label.replace('logins:', 'logins: ')}: ${detail}` })
+    }
+  }
+}
+
 export function register(config: unknown): Plugin {
   return {
     name: 'cron',
@@ -403,6 +420,7 @@ export function register(config: unknown): Plugin {
       'pre-stage': preStageHook,
       stage: stageHook,
       'post-sync': postSyncHook,
+      ...(usesHostScripts(config) ? { 'post-deploy': loginsCheck } : {}),
     },
   }
 }

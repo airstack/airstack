@@ -12,6 +12,7 @@
  * docker-compose.yml.
  */
 
+import { accessManifest } from './fleet/access.js'
 import { join } from 'node:path'
 import { resolveTz } from './schedule-time.js'
 import { CORE_ROOT, type Fleet, type Machine, type StackInstance } from './fleet.js'
@@ -142,6 +143,8 @@ function machineUnit(fleet: Fleet, machine: Machine): DeployUnit {
       runUserKind: 'stack',
       dockerSubnet: machine.host.dockerSubnet,
       airstack: { machine: machine.name, unit: MACHINE_UNIT, kind: 'machine' },
+      // Login access settings for host_security.sh (manifest ACCESS_*); checked there, never applied by deploy.
+      accessManifest: accessManifest(machine.host),
       ...(plugins.cloudflare ? { cloudflared: { image: String(cf.image ?? ''), tunnelToken: String(cf.tunnelToken ?? ''), hostNetwork: Boolean(cf.hostNetwork) } } : {}),
     },
     templates: { 'docker-compose.yml': { src: 'templates/compose.machine.yaml.hbs' } },

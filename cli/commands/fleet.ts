@@ -17,6 +17,7 @@ export const FLEET_USAGE = `Usage: airstack fleet <command>
   show <machine>                resolved machine summary
   config <machine> [<instance>] merged config, each key tagged with where it came from
   check [<machine>...]          validate the fleet offline (refs, scopes, secrets, names, users, ports, networks)
+  access <machine> [--apply]    login access: console user, su, SSH admin password (plan; --apply changes it)
   images [<machine>...]         image per service: fleet config, running, newest tag (--offline: config only)
   plugin <machine> <cmd> [args] run a plugin command for that machine (e.g. cf-tunnel verify)
   update [<machine>...]         put the pinned airstack version on machines (airstack.yaml)
@@ -34,6 +35,7 @@ export async function fleetCommand(args: string[], fleetPath: string, out: Outpu
     case 'config': return config(fleet, rest, out)
     case 'check': return check(fleet, rest, out)
     case 'plugin': return pluginCmd(fleet, rest, out)
+    case 'access': return (await import('./fleet-access.js')).fleetAccess(fleet, rest, out)
     case 'images': return (await import('./fleet-images.js')).fleetImages(fleet, rest, out)
     case 'update': return (await import('./fleet-rollout.js')).fleetUpdate(fleet, rest, out)
     case 'install': return (await import('./fleet-rollout.js')).fleetInstall(fleet, rest, out)

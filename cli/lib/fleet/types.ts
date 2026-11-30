@@ -1,6 +1,7 @@
 // Shared types for the fleet loader: fleet, machine, host, stack instance, issue, plugin ref.
 
 import type { Plain } from '../merge.js'
+import type { AccessConfig } from './access.js'
 
 export interface Issue {
   level: 'fail' | 'warn'
@@ -35,6 +36,8 @@ export interface HostConfig {
   /** admins: members of the airstack-admin group (may run `airstack machine …` without full sudo). */
   users: { sudo: string; stack: string; dev: string[]; brewOwner: string; admins: string[] }
   dockerSubnet: string
+  /** Login access (console, su, SSH admin password, other accounts): see access.ts. */
+  access: AccessConfig
 }
 
 export interface StackInstance {

@@ -70,6 +70,8 @@ describe('lib/report.sh', () => {
     expect(sh('fix_for "Reboot required"')).toBe('sudo reboot (at a quiet time)')
     expect(sh('fix_for "web-a-whoami: stopped"')).toContain('airstack machine logs')
     expect(sh('fix_for "Something new"')).toBe('')
+    expect(sh('fix_for "Console login"')).toContain('airstack fleet access')
+    expect(sh('fix_for "Privileged accounts"')).toContain('host.accounts')
   })
 })
 

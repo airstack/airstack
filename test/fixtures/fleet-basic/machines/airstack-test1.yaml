@@ -1,6 +1,7 @@
 machine: airstack-test1
 host:
   hostname: airstack-test1
+  console: false
   ip: ${TEST1_IP}
   timezone: America/Los_Angeles
   ssh: { user: adminroot, port: 22, key: ~/.ssh/id_ed25519 }
