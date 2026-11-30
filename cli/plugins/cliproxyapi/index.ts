@@ -10,7 +10,7 @@
 //   usageServer:                         # optional: simple10/cliproxyapi-usage-server sidecar + proxy plugin mounts
 //     uid: 1002                          # required: UID/GID that can read transcriptsDir
 //     gid: 1002
-//     transcriptsDir: /home/deployuser/.claude/projects   # required: Claude Code transcripts (mounted read-only)
+//     transcriptsDir: /home/devuser/.claude/projects   # required: Claude Code transcripts (mounted read-only)
 //     version: 0.1.2                     # required: git tag v<version>, built ON the VPS
 //     repo: https://github.com/simple10/cliproxyapi-usage-server.git   # optional
 //     port: 18090                        # optional; loopback only

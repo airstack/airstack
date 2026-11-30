@@ -66,11 +66,11 @@ $ airstack fleet show web-1
 machine  web-1  (machines/web-1.yaml)
 host     192.0.2.10  hostname web-1  tz America/New_York
 ssh      adminroot@192.0.2.10:222  (fresh box: root@:22; public)
-users    sudo adminroot  stack stackroot  dev deployuser
+users    sudo adminroot  stack stackroot  dev devuser
 root     /srv/airstack
 plugins  airstack/cron airstack/cloudflare
 stack    hello  <- hello  user stackroot (stack)  dir /srv/airstack/stacks/hello  project hello
-stack    hello-dev  <- hello  user deployuser (dev)  dir /home/deployuser/airstack/hello-dev  project hello-dev
+stack    hello-dev  <- hello  user devuser (dev)  dir /home/devuser/airstack/hello-dev  project hello-dev
 ```
 
 `(stack)` means the instance runs in the root Docker daemon as the stack owner. `(dev)` means it
@@ -122,6 +122,9 @@ machines.
 It checks:
 
 - `airstack.yaml` exists and parses. A missing `fleet.name` is a warning.
+- Required machine keys: `root`, `host.users.sudo`, `host.users.stack`, `host.ssh.port`,
+  `host.dockerSubnet`. airstack has no defaults for settings that change a machine, so an
+  airstack update never changes one (`airstack init` writes them all).
 - Machine names, file names and the `machine:` key. A machine defined twice. `.yml` files.
 - References: `stack:` and plugin names. A bare name resolves only in the fleet repo. A built-in
   needs `airstack/`. Versioned (`@`) and other `publisher/name` references are not supported yet.

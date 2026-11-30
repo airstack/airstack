@@ -1,8 +1,11 @@
 machine: ops2
+root: /srv/airstack
 host:
   ip: 203.0.113.20
   console: false
   users: { sudo: adminroot, stack: stackroot }
+  ssh: { port: 222 }
+  dockerSubnet: 10.200.0.0/24
 stacks:
   wiki:
     values:

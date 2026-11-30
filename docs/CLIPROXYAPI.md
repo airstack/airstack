@@ -88,7 +88,7 @@ tracking.
 
 ### What deploy does
 
-All of it runs on the VPS as the app user (`deployuser`). This machine needs
+All of it runs on the VPS as the app user (`devuser`). This machine needs
 only ssh. The VPS needs docker, git and network access (GitHub, Docker Hub,
 ghcr.io, PyPI).
 
@@ -147,4 +147,4 @@ remove `usage-server.so` for the plugin), then deploy.
 | `plugins:` block in `.cliproxyapi/config.yaml` | enables the plugin (manual, see above) |
 
 `uid`/`gid` must belong to a user that can read `transcriptsDir` (for example
-`deployuser`, 1002).
+`devuser`, 1002).

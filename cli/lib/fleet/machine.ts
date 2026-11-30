@@ -6,11 +6,11 @@ import { resolveDefaults } from '../defaults.js'
 import { mergeLayers, isPlainObject, type Plain } from '../merge.js'
 import { parseYamlWithRefs, resolveRefs } from '../vars.js'
 import type { Fleet, HostConfig, Issue, Machine, StackInstance } from './types.js'
-import { normalizeHost } from './host.js'
+import { REQUIRED_HOST_KEYS, normalizeHost } from './host.js'
 import { accessIssues, parseAccess } from './access.js'
 import { resolvePluginRef, resolveStackRef } from './refs.js'
 import { loadSecrets } from './secrets.js'
-import { DEFAULT_MACHINE_ROOT, NAME_RE, errMsg, rel } from './util.js'
+import { NAME_RE, errMsg, rel } from './util.js'
 
 const STACK_KEYS = new Set(['user', 'installDir', 'composeProject', 'values', 'templates', 'plugins', 'deploy'])
 const MACHINE_KEYS = new Set(['machine', 'host', 'root', 'plugins', 'stacks'])
@@ -95,8 +95,15 @@ export function loadMachine(fleet: Fleet, name: string): Machine {
   host.access = parseAccess((m.host ?? {}) as Plain, acc.add)
   checkAccessUsers(host, acc.add)
   issues.push(...acc.issues)
-  const machineRoot = typeof m.root === 'string' ? m.root : DEFAULT_MACHINE_ROOT
-  if (!isAbsolute(machineRoot)) issues.push({ level: 'fail', file: mFile, key: 'root', message: 'must be an absolute path' })
+  // No code defaults for settings that change a machine (issue #13): the template writes them.
+  const rawHost = (m.host ?? {}) as Plain
+  for (const [key, get, example] of REQUIRED_HOST_KEYS) {
+    const v = get(rawHost)
+    if (v === undefined || v === null || v === '') issues.push({ level: 'fail', file: mFile, key, message: `required: ${example}. airstack has no default for it, so an airstack update never changes this machine` })
+  }
+  if (typeof m.root !== 'string') issues.push({ level: 'fail', file: mFile, key: 'root', message: 'required: the machine root, e.g. root: /srv/airstack. airstack has no default for it' })
+  const machineRoot = typeof m.root === 'string' ? m.root : ''
+  if (machineRoot && !isAbsolute(machineRoot)) issues.push({ level: 'fail', file: mFile, key: 'root', message: 'must be an absolute path' })
 
   const plugins = (isPlainObject(m.plugins) ? m.plugins : {}) as Record<string, unknown>
   const displayPlugins = (isPlainObject(mf.display.plugins) ? mf.display.plugins : {}) as Record<string, unknown>

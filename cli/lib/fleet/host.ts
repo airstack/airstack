@@ -1,4 +1,8 @@
-// Host config defaults: turn the raw `host:` mapping into a full HostConfig.
+// Host config: turn the raw `host:` mapping into a full HostConfig.
+//
+// Settings that change a machine have NO default here (issue #13): users.sudo, users.stack,
+// ssh.port, dockerSubnet. A missing one stays empty and REQUIRED_HOST_KEYS makes loadMachine fail.
+// Kept: values derived from other keys or the machine name, connection-only values for a fresh box.
 
 import type { Plain } from '../merge.js'
 import type { HostConfig } from './types.js'
@@ -6,9 +10,9 @@ import type { HostConfig } from './types.js'
 export function normalizeHost(h: Plain, machine: string): HostConfig {
   const ssh = (h.ssh ?? {}) as Plain
   const users = (h.users ?? {}) as Plain
-  const sudo = String(users.sudo ?? 'adminuser')
-  // ssh.port is the port of the finished machine (default 222); a fresh box answers on bootstrapPort.
-  const port = Number(ssh.port ?? 222)
+  const sudo = String(users.sudo ?? '')
+  // ssh.port is the port of the finished machine; a fresh box answers on bootstrapPort.
+  const port = Number(ssh.port ?? 0)
   return {
     hostname: String(h.hostname ?? machine),
     ip: String(h.ip ?? ''),
@@ -25,13 +29,21 @@ export function normalizeHost(h: Plain, machine: string): HostConfig {
     },
     users: {
       sudo,
-      stack: String(users.stack ?? 'stackroot'),
+      stack: String(users.stack ?? ''),
       dev: Array.isArray(users.dev) ? users.dev.map(String) : [],
       brewOwner: String(users.brewOwner ?? ''),
       admins: Array.isArray(users.admins) ? users.admins.map(String) : [],
     },
-    dockerSubnet: String(h.dockerSubnet ?? '10.200.0.0/24'),
+    dockerSubnet: String(h.dockerSubnet ?? ''),
     // Filled by loadMachine (parseAccess), which also reports its issues.
     access: { console: { kind: 'undeclared' }, accounts: {} },
   }
 }
+
+/** Keys a machine file must set (no code defaults), with an example for the error message. */
+export const REQUIRED_HOST_KEYS: [string, (h: Plain) => unknown, string][] = [
+  ['host.users.sudo', (h) => (h.users as Plain | undefined)?.sudo, 'the SSH admin with full sudo, e.g. adminroot'],
+  ['host.users.stack', (h) => (h.users as Plain | undefined)?.stack, 'the stack owner (root Docker, no login), e.g. stackroot'],
+  ['host.ssh.port', (h) => (h.ssh as Plain | undefined)?.port, 'the SSH port of the finished machine, e.g. 222'],
+  ['host.dockerSubnet', (h) => h.dockerSubnet, 'the subnet of the shared Docker network, e.g. 10.200.0.0/24'],
+]

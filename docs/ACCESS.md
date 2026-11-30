@@ -52,7 +52,7 @@ host:
   su: wheel                      # wheel | off; missing = not managed
   accounts:                      # set up outside airstack: checked, never changed
     ci-admin: { origin: my-ci, system: true, docker: systemd, sudo: none }
-    deployuser: { sudo: [/usr/local/sbin/some-tool] }   # extra rights on top of its airstack role
+    devuser: { sudo: [/usr/local/sbin/some-tool] }   # extra rights on top of its airstack role
 ```
 
 `host.console` has four forms:

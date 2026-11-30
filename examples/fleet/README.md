@@ -84,7 +84,7 @@ reach as `root` with your SSH key.
 
 The machine file describes the finished machine: SSH as `adminroot` on port 222. The fresh box
 answers as `root` on port 22. `--install` creates the users, hardens SSH, installs Docker (and
-rootless Docker for `deployuser`), reboots, closes port 22, writes `/etc/airstack/machine.yaml`,
+rootless Docker for `devuser`), reboots, closes port 22, writes `/etc/airstack/machine.yaml`,
 and deploys. See [docs/cli/deploy.md](../../docs/cli/deploy.md#install-sequence).
 
 ## Cloudflare Tunnel

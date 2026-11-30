@@ -1,8 +1,11 @@
 # No lint issues: loopback and tailnet binds of one port do not collide.
 machine: clean
+root: /srv/airstack
 host:
   ip: 203.0.113.30
   users: { sudo: adminroot, stack: stackroot }
+  ssh: { port: 222 }
+  dockerSubnet: 10.200.0.0/24
 plugins:
   airstack/tailscale:
     ports: [8317, 8081, 3773]

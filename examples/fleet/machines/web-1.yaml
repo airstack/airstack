@@ -6,9 +6,10 @@ host:
   hostname: web-1
   ip: 192.0.2.10                 # or a secret: ip: ${WEB1_IP}
   timezone: America/New_York
+  dockerSubnet: 10.200.0.0/24    # the shared Docker network (required)
   ssh:
     user: adminroot              # the admin who runs deploys (default: users.sudo)
-    port: 222                    # SSH port after setup (default 222)
+    port: 222                    # SSH port after setup (required)
     key: ~/.ssh/id_ed25519       # private key on this controller; --install copies the public key
     password: locked             # lock the SSH admin's password once the console login is verified
     # A fresh box answers on bootstrapPort as bootstrapUser. --install moves SSH to `port`,
@@ -16,10 +17,10 @@ host:
     # bootstrapPort: 22          # default 22
     # bootstrapUser: root        # default root
   users:
-    sudo: adminroot              # admin: sudo + SSH key
-    stack: stackroot             # stack owner: root Docker daemon, no login (docs/LAYOUT.md)
-    dev: [deployuser]            # dev accounts: each gets its own rootless Docker
-    admins: [adminroot]          # group airstack-admin: may run `airstack machine ...` on the box
+    sudo: adminroot              # SSH admin: full sudo + SSH key (required)
+    stack: stackroot             # stack owner: root Docker daemon, no login (docs/LAYOUT.md) (required)
+    dev: [devuser]               # dev accounts: each gets its own rootless Docker
+    admins: [devuser]            # group airstack-admin: may run `airstack machine ...` on the box
   # Login access (docs/ACCESS.md). No airstack defaults: every value is written out. Deploy only
   # checks these; `airstack fleet access web-1 --apply` applies them (--install does it too).
   console:                       # provider console (KVM) login: the way in when SSH fails
@@ -32,7 +33,7 @@ host:
   su: wheel                      # only the sudo group may use su
   accounts: {}                   # accounts set up outside airstack: checked, never changed
 
-# root: /srv/airstack            # machine root (default /srv/airstack)
+root: /srv/airstack              # machine root (required)
 
 # Machine-level plugins. Built-in plugins always start with airstack/.
 plugins:
@@ -78,7 +79,7 @@ stacks:
   # The same stack again, run by a dev account in its rootless Docker.
   hello-dev:
     stack: hello
-    user: deployuser
+    user: devuser
     values:
       port: 8081
 
