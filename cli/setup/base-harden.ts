@@ -42,6 +42,7 @@ export async function cmdBase(ctx: SetupContext) {
       SUDO_USER: sudoUser,
       APP_USER: appUser,
       SUDO_USER_PASSWORD: sudoPassword,
+      SUDO_USER_KEEP_LOCKED: config.host.sudoUserKeepLocked ? 'true' : 'false',
       APP_USER_PASSWORD: appPassword,
       DEV_USERS: config.host.devUsers.join(' '),
       SSH_AUTHORIZED_KEY: authorizedKey,

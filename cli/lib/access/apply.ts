@@ -69,6 +69,9 @@ export function scriptEnv(m: Machine, opts: AccessOptions, lock: boolean, runId:
   }
 }
 
+/** Today as YYYY-MM-DD on this controller (the owner's day, not UTC). */
+const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 function parseLines(text: string): { lines: AccessLine[]; unit?: string; failed: boolean; planDone: boolean } {
@@ -132,7 +135,14 @@ export async function accessRun(fleet: Fleet, m: Machine, opts: AccessOptions): 
   const envArgs = Object.entries(env).map(([k, v]) => `${k}=${shq(v)}`).join(' ')
   // The password goes on stdin (never argv/env). In plan mode a placeholder is enough.
   const stdin = c.kind === 'managed' ? `${password || (opts.apply ? '' : 'plan-only')}\n` : ''
-  const r = await remote.run(`sudo env ${envArgs} bash -c ${shq(script)}`, { stdin })
+  // Upload first: sudo logs its command line, so the script must not be on it.
+  const up = await remote.run('f=$(mktemp /tmp/airstack-access.XXXXXX) && cat >"$f" && echo "$f"', { stdin: script })
+  const file = up.stdout.trim()
+  if (up.exitCode !== 0 || !file.startsWith('/tmp/airstack-access.')) {
+    lines.push({ level: 'fail', text: `cannot upload the access script (exit ${up.exitCode}): ${up.stderr.trim().split('\n')[0] ?? ''}` })
+    return { ok: false, lines }
+  }
+  const r = await remote.run(`sudo env ${envArgs} bash ${shq(file)}; rc=$?; rm -f ${shq(file)}; exit $rc`, { stdin })
   const parsed = parseLines(r.stdout)
   lines.push(...parsed.lines)
 
@@ -158,7 +168,7 @@ export async function accessRun(fleet: Fleet, m: Machine, opts: AccessOptions): 
   }
   lines.push({ level: 'ok', text: 'a new SSH login with sudo works; rollback cancelled' })
   if (c.kind === 'managed' && !c.verified) {
-    lines.push({ level: 'next', text: `log in once as ${c.user} at the provider console (KVM), then set host.console.verified: ${new Date().toISOString().slice(0, 10)}` })
+    lines.push({ level: 'next', text: `log in once as ${c.user} at the provider console (KVM), then set host.console.verified: ${localDate()}` })
   }
   return { ok: true, lines }
 }
