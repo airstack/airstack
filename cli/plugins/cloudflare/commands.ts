@@ -220,7 +220,7 @@ export async function cmdCreateTunnel(ctx: PluginCommandContext, name: string) {
   if (token) {
     console.log(`\nTUNNEL_ID=${tunnelId}`)
     if (ctx.saveSecret) {
-      const file = ctx.saveSecret('CLOUDFLARE_TUNNEL_TOKEN', token)
+      const file = await ctx.saveSecret('CLOUDFLARE_TUNNEL_TOKEN', token)
       info(`The tunnel token is saved as CLOUDFLARE_TUNNEL_TOKEN in ${file}.`)
       info('In the machine file, set: tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}')
     } else {

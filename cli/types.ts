@@ -204,7 +204,7 @@ export interface PluginCommandContext {
    * Save a secret in the machine's secrets file (.airstack/secrets/<machine>.jsonc, mode 600).
    * Returns the file path. Config then uses it as ${NAME}. Never print the value.
    */
-  saveSecret?: (name: string, value: string) => string
+  saveSecret?: (name: string, value: string) => Promise<string>
 }
 
 export interface PluginCommand {

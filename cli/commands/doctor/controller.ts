@@ -4,6 +4,7 @@
  * --fix may: add `.airstack/` to .gitignore, chmod 600 the secrets files. Nothing else.
  */
 
+import { isLockedValue } from '../../lib/secrets/age.js'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -86,9 +87,15 @@ function secretModes(root: string, fix: boolean, out: Output): void {
 function committedSecrets(fleet: ReturnType<typeof loadFleet>, out: Output): void {
   if (!isGitRepo(fleet.root)) return
   const values = new Map<string, string>()
+  let locked = 0
   for (const ref of fleet.machines) {
-    for (const [k, v] of Object.entries(loadSecrets(fleet.root, ref.name, []))) if (v.length >= 8) values.set(v, k)
+    for (const [k, v] of Object.entries(loadSecrets(fleet.root, ref.name, []))) {
+      if (isLockedValue(v)) locked++
+      else if (v.length >= 8) values.set(v, k)
+    }
   }
+  // An encrypted value is not readable while the fleet is locked: its leak check is skipped.
+  if (locked) out.info(`${locked} encrypted secret value(s) not checked for leaks (the fleet is locked)`)
   if (values.size === 0) return
   const files = spawnSync('git', ['ls-files', '-z'], { cwd: fleet.root, encoding: 'utf-8' }).stdout.split('\0').filter(Boolean)
   const hits: string[] = []

@@ -121,7 +121,7 @@ export async function accessRun(fleet: Fleet, m: Machine, opts: AccessOptions): 
     if (!password) {
       if (opts.apply) {
         password = randomBytes(24).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24)
-        upsertSecret(fleet.root, m.name, c.passwordSecret, password)
+        await upsertSecret(fleet.root, m.name, c.passwordSecret, password)
         lines.push({ level: 'ok', text: `generated ${c.passwordSecret} and saved it to the machine secrets file` })
       } else lines.push({ level: 'next', text: `would generate ${c.passwordSecret} (machine secrets file)` })
     }

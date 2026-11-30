@@ -16,12 +16,16 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSyn
 import { basename, join, relative, resolve } from 'node:path'
 import { VERSION } from '../lib/core.js'
 import { EXIT, type Output } from '../lib/output.js'
+import { createKey, writeSecretsBlock } from '../lib/secrets/actions.js'
 
-export const INIT_USAGE = `Usage: airstack init [<dir>]
+export const INIT_USAGE = `Usage: airstack init [<dir>] [--no-encryption]
 
 Creates a new fleet repo in <dir> (default: the current directory):
   airstack.yaml, .gitignore, machines/web-1.yaml.example, stacks/, plugins/, templates/,
   .airstack/secrets/_fleet.jsonc (mode 600)
+Secrets are encrypted at rest (age): init makes a key pair, stores the key in
+~/.config/airstack/keys/<fleet>.key (outside the repo) and writes the public key into airstack.yaml.
+--no-encryption writes secrets.encryption: none instead (plaintext secrets, on purpose).
 Refuses when <dir>/airstack.yaml exists. Never overwrites a file.`
 
 /** Fleet name from the directory name: lowercase letters, digits and dashes. */
@@ -161,22 +165,22 @@ const SECRETS = `{
 
 // ── command ─────────────────────────────────────────────────────────────────
 
-export function initCommand(args: string[], out: Output, cwd: string = process.cwd()): number {
+export async function initCommand(args: string[], out: Output, cwd: string = process.cwd()): Promise<number> {
   if (args.includes('--help') || args.includes('-h')) {
     out.info(INIT_USAGE)
     return EXIT.OK
   }
-  const bad = args.find((a) => a.startsWith('-'))
+  const bad = args.find((a) => a.startsWith('-') && a !== '--no-encryption')
   const pos = args.filter((a) => !a.startsWith('-'))
   if (bad || pos.length > 1) {
     out.fail(bad ? `unknown option: ${bad}` : 'init takes at most one directory')
     out.next('airstack init --help')
     return EXIT.USAGE
   }
-  return initFleet(resolve(cwd, pos[0] ?? '.'), out, cwd)
+  return initFleet(resolve(cwd, pos[0] ?? '.'), out, cwd, { encryption: !args.includes('--no-encryption') })
 }
 
-export function initFleet(dir: string, out: Output, cwd: string = process.cwd()): number {
+export async function initFleet(dir: string, out: Output, cwd: string = process.cwd(), opts: { encryption?: boolean } = {}): Promise<number> {
   const show = (p: string) => relative(cwd, p) || '.'
   const marker = join(dir, 'airstack.yaml')
   if (existsSync(marker)) {
@@ -233,6 +237,21 @@ export function initFleet(dir: string, out: Output, cwd: string = process.cwd())
     out.ok(`created ${show(p)}${mode === 0o600 ? ' (mode 600)' : ''}`)
   }
   out.info(`fleet ${fleetNameFor(dir)} pins airstack ${VERSION}`)
+
+  // Secrets at rest: on by default, written explicitly into airstack.yaml (docs/SECRETS.md).
+  const name = fleetNameFor(dir)
+  if (opts.encryption === false) {
+    appendFileSync(marker, '\nsecrets:\n  encryption: none          # plaintext secrets, on purpose (airstack secrets init turns encryption on)\n')
+    out.warn('secrets are not encrypted (--no-encryption)')
+  } else {
+    try {
+      const k = await createKey({ root: dir, name }, { kind: 'file' })
+      writeSecretsBlock(dir, [k.recipient], `${name} key (airstack init)`)
+      out.ok(`secrets are encrypted at rest; the key is in ${k.where} (back it up: docs/SECRETS.md)`)
+    } catch (e) {
+      out.warn(`no secrets key made: ${e instanceof Error ? e.message : String(e)}. Run airstack secrets init later`)
+    }
+  }
 
   // Next steps.
   if (show(dir) !== '.') out.next(`cd ${show(dir)}`)

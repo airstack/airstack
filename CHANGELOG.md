@@ -17,6 +17,11 @@ The first public release.
 - One machine can run many instances of the same stack, each with its own compose project, run
   user and install dir.
 - `airstack init` creates a new fleet repo.
+- Secrets encrypted at rest (age, per value): `airstack secrets status | init | encrypt | rekey | set
+  | decrypt`. Names stay readable, so offline commands work locked; writing a secret needs no key.
+  Unlock sources: env, keyCommand (e.g. 1Password with Touch ID), macOS Keychain, a key file, a
+  passphrase prompt. A key inside the fleet repo fails `fleet check`. New fleets (`airstack init`)
+  are encrypted by default. See docs/SECRETS.md and SECURITY.md.
 - No code defaults for settings that change a machine: `root`, `host.users.sudo`,
   `host.users.stack`, `host.ssh.port` and `host.dockerSubnet` are required. The machine template
   writes them. The template's dev account is `devuser`.

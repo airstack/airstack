@@ -2,3 +2,7 @@ airstack:
   version: 0.1.0
 fleet:
   name: example-fleet
+
+# Test fixture: plaintext secrets on purpose.
+secrets:
+  encryption: none

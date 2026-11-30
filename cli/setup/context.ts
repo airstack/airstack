@@ -24,7 +24,7 @@ export interface SetupOptions {
   sharedPaths: string[]
   flags?: SetupFlags
   /** Persist a generated secret (e.g. SUDO_USER_PASSWORD) to the machine's secrets file. */
-  persistSecret: (key: string, value: string) => void
+  persistSecret: (key: string, value: string) => Promise<void>
 }
 
 /** Everything a step needs for one run. runVpsSetup builds it; one step runs at a time. */
@@ -35,7 +35,7 @@ export interface SetupContext {
   flags: Required<Omit<SetupFlags, 'distro'>> & { distro?: string }
   ssh: { host: string; port: number; user: string; keyPath: string }
   remote: ReturnType<typeof createRemoteExecutor>
-  persistSecret: (key: string, value: string) => void
+  persistSecret: (key: string, value: string) => Promise<void>
 }
 
 export const fail = (msg: string): never => {
