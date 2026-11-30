@@ -117,7 +117,7 @@ If you do not use Cloudflare, delete the `airstack/cloudflare` block and the
 ## The cliproxy instance
 
 `airstack/cliproxy` is a built-in stack (CLIProxyAPI on port 8317). Before the first deploy, put
-its `config.yaml` on the machine at `<installDir>/.cliproxyapi/config.yaml`, or deploy fails.
+its `config.yaml` on the machine at `<installDir>/.cliproxyapi/config/config.yaml`, or deploy fails.
 Then remove the `#` from the `cliproxy:` lines in `machines/web-1.yaml`. See
 [docs/CLIPROXYAPI.md](../../docs/CLIPROXYAPI.md).
 

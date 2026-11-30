@@ -83,7 +83,7 @@ describe('cliproxyapi rule', () => {
   ].join('\n')
 
   it('redacts every key and keeps the rest', () => {
-    for (const file of ['config.yaml', '.cliproxyapi/config.yaml']) {
+    for (const file of ['config.yaml', '.cliproxyapi/config/config.yaml']) {
       const r = redact(text, { rules: plugin.redact, file })
       const out = r.text.split('\n')
       expect(out[3]).toBe(`  secret-key: "${m('secret-key', 'mgmt-FAKE-1')}"`)

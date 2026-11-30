@@ -19,28 +19,38 @@ remote management on.
 ## State (VPS only, never synced)
 
 ```
-/home/deploy/.cliproxyapi/
-  config.yaml   # server.host "", port 8317, management.allow-remote: false
-  auths/        # OAuth token files (mounted at /root/.cli-proxy-api)
-  logs/
+<installDir>/.cliproxyapi/       # for example /srv/airstack/stacks/cliproxy/.cliproxyapi
+  config/                        # mounted at /CLIProxyAPI/config
+    config.yaml                  # server.host "", port 8317, management.allow-remote: false
+    static/                      # management panel; the proxy downloads it
+  auths/                         # OAuth token files (mounted at /root/.cli-proxy-api)
+  logs/                          # mounted at /CLIProxyAPI/logs
 ```
 
-Deploy never touches this directory. Edit `config.yaml` on the VPS (or via
-the management UI); the app hot-reloads it.
+Deploy never touches this directory. Edit `config/config.yaml` on the VPS (or
+through the management UI). The app hot-reloads it.
+
+The container gets the `config/` **directory**, and starts with
+`-config /CLIProxyAPI/config/config.yaml`. A single-file bind mount follows the
+file's inode. An editor that saves with a new file and a rename (`sed -i`, some
+`vim` setups) would then leave the container on the old file, and the two copies
+split. A directory mount sees every save. `plugins/` and `logs/` resolve against
+the working directory (`/CLIProxyAPI`), so they keep their own mounts.
 
 ## First-time setup
 
 1. Copy a config (and optionally existing auth files) to the VPS:
    ```bash
+   D=<installDir>/.cliproxyapi
    scp -P <port> config.yaml auths/*.json <admin>@<vps>:/tmp/cpa/
-   ./stack-cli ssh -c 'sudo mkdir -p /home/deploy/.cliproxyapi/auths && \
-     sudo mv /tmp/cpa/config.yaml /home/deploy/.cliproxyapi/ && \
-     sudo mv /tmp/cpa/*.json /home/deploy/.cliproxyapi/auths/'
+   airstack ssh <machine> -- "sudo mkdir -p $D/config $D/auths && \
+     sudo mv /tmp/cpa/config.yaml $D/config/ && \
+     sudo mv /tmp/cpa/*.json $D/auths/"
    ```
    Set `management.allow-remote: false` and keep `access.api-keys` set.
 2. Enable the plugin with its image (`image: eceasy/cli-proxy-api:<version>`; airstack
    pins no versions) and the tailnet port
-   (`plugins.tailscale.ports: [8317]`), then `./stack-cli deploy`.
+   (`plugins.tailscale.ports: [8317]`), then `airstack deploy <machine>`.
 3. Cloudflare Zero Trust → Tunnels → this tunnel → Public Hostname:
    `cliproxy.<domain>` → HTTP `localhost:8317`, plus a self-hosted Access
    app for that hostname. UI: `https://cliproxy.<domain>/management.html`.
@@ -67,8 +77,8 @@ out when the refresh token rotates.
 
 Deploy keeps secrets out of reach of other local users:
 
-- `/home/deploy` is 750. Every deploy read of it uses `sudo` (the SSH admin user is not in the app user's group).
-- `.cliproxyapi/` is 700 and `auths/*` files are 600.
+- The stack's install dir is 750. Every deploy read of it uses `sudo` (the SSH admin user is not in the app user's group).
+- `.cliproxyapi/`, `.cliproxyapi/config/` and `auths/` are 700, and `auths/*` files are 600.
 - Backups (`backups/`) are owner-only; deploy re-applies `go-rwx` each time.
 - Cron `env:` values (for example the Telegram token) are never put in `/etc/cron.d`. They live in
   `crons/env.d/<cron>.env` (owned by the cron's user, 600) and the cron line sources that file.
@@ -144,7 +154,7 @@ remove `usage-server.so` for the plugin), then deploy.
 | `.usage-server/data/` | `usage.db` (can be rebuilt from the spool and transcripts) |
 | `.usage-server/src/` | git checkout of the pinned tag (deploy refuses to touch it if it has local changes) |
 | `.usage-server/plugin.version` | version of the installed plugin |
-| `plugins:` block in `.cliproxyapi/config.yaml` | enables the plugin (manual, see above) |
+| `plugins:` block in `.cliproxyapi/config/config.yaml` | enables the plugin (manual, see above) |
 
 `uid`/`gid` must belong to a user that can read `transcriptsDir` (for example
 `devuser`, 1002).

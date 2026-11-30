@@ -18,7 +18,7 @@ export interface RedactOptions {
   secrets?: Record<string, string>
   /** Plugin rules. They apply only when `file` matches one of a rule's globs. */
   rules?: RedactRule[]
-  /** Path of the file, relative to the unit install dir (for example `.cliproxyapi/config.yaml`). */
+  /** Path of the file, relative to the unit install dir (for example `.cliproxyapi/config/config.yaml`). */
   file?: string
 }
 

@@ -4,7 +4,7 @@
  *
  * File modes:
  *   rendered  every file deploy ships. Deploy overwrites it. An edit on the machine is "drift".
- *   tracked   box-owned config that a plugin names (e.g. cliproxy's .cliproxyapi/config.yaml).
+ *   tracked   box-owned config that a plugin names (e.g. cliproxy's .cliproxyapi/config/config.yaml).
  *             Deploy never writes it, but history, pull, `config read` and rollback cover it.
  *   state     everything else (auth files, data, logs). airstack never tracks it.
  */

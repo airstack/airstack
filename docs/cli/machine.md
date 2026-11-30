@@ -93,7 +93,7 @@ airstack sorts the files of each unit into three modes:
 | Mode | What | Deploy | History |
 |---|---|---|---|
 | **rendered** | Every file that deploy ships (compose file, cron files, scripts). | Overwrites it. An edit on the machine is **drift**. | Yes |
-| **tracked** | Config that the machine owns and a plugin names, for example `.cliproxyapi/config.yaml` of `airstack/cliproxy`. | Never writes it. | Yes |
+| **tracked** | Config that the machine owns and a plugin names, for example `.cliproxyapi/config/config.yaml` of `airstack/cliproxy`. | Never writes it. | Yes |
 | **state** | Everything else: auth files, data, logs. | Never writes it (unless the stack's sync rules delete it). | No |
 
 Deploy writes the list of rendered and tracked files to `.stack-config/managed.json` in each

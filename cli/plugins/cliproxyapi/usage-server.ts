@@ -101,7 +101,7 @@ function paths(ctx: DeployContext): Paths {
     so: `${proxyHome}/plugins/usage-server.so`,
     marker: `${usageHome}/plugin.version`,
     status: `${proxyHome}/usage-spool/_plugin_status.json`,
-    config: `${proxyHome}/config.yaml`,
+    config: `${proxyHome}/config/config.yaml`,
   }
 }
 
