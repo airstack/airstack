@@ -288,7 +288,7 @@ A number knob with a bad value stops the script with exit 2 and a clear message,
 | `SECURITY_SSH_FAIL_WARN` | 200 | failed logins (connections) per 24 h before WARN |
 | `SECURITY_DOCKER_USERS` | (none) | expected docker group members |
 | `SECURITY_SUDO_USERS` | (none) | expected NOPASSWD sudo users |
-| `SECURITY_OUTBOUND_OK_PORTS` | `22 53 80 123 222 443 853 8443` | usual outbound ports |
+| `SECURITY_OUTBOUND_OK_PORTS` | `22 53 80 123 222 443 853 8443` | usual outbound ports. A range is `19000-19099`. Setting it replaces the default list: repeat the ports you still want. |
 | `SECURITY_KNOWN_PROCS` | (none) | processes allowed to reach new destinations |
 | `SECURITY_KNOWN_REMOTES` | (none) | `ip` or `ip:port` allowed |
 | `SECURITY_CONN_LEARN_DAYS` | 3 | learning period for `conn-seen` and `ssh-sources` |

@@ -254,6 +254,8 @@ describe('host_security.sh', () => {
     expect(custom({ SECURITY_SKIP: 'firewall sssh' }).err).toContain("unknown check 'sssh'")
     expect(custom({ SECURITY_PUBLIC_PORTS: 'ssh' }).err).toContain('SECURITY_PUBLIC_PORTS')
     expect(custom({ SECURITY_OUTBOUND_OK_PORTS: '443 https' }).code).toBe(2)
+    expect(custom({ SECURITY_OUTBOUND_OK_PORTS: '443 19000-' }).code).toBe(2)
+    expect(custom({ SECURITY_OUTBOUND_OK_PORTS: '443 19000-19099' }).code).not.toBe(2)
     expect(custom({}, ['--bogus']).code).toBe(2)
   })
 
@@ -586,6 +588,10 @@ describe('host_security.sh', () => {
       expect(out).toContain('INFO|outbound|1 new IP(s) on usual ports from known processes in 24 h')
       const quiet = builtin({ SECURITY_NOW: later, SECURITY_KNOWN_PROCS: 'nc', SECURITY_KNOWN_REMOTES: '192.0.2.98:6667 203.0.113.9' }).out
       expect(quiet).not.toContain('WARN|outbound')
+      // A port range quiets a known process (CLIProxyAPI on 6667); a new process (nc) still warns.
+      const ranged = builtin({ SECURITY_NOW: later, SECURITY_OUTBOUND_OK_PORTS: '443 6000-6999' }).out
+      expect(ranged).not.toContain('CLIProxyAPI (unusual port)')
+      expect(ranged).toContain('WARN|outbound:new|nc (new process) → 203.0.113.9:4444')
     })
   })
 

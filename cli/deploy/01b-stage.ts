@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { renderTemplate } from '../lib/template/index.js'
 import type { DeployContext } from '../types.js'
 import { stage as runStage } from '../lib/stage.js'
+import { shellQuote } from '../lib/registered-files.js'
 import { processTemplates } from '../lib/template-engine.js'
 
 export async function stage(ctx: DeployContext): Promise<void> {
@@ -23,7 +24,11 @@ export async function stage(ctx: DeployContext): Promise<void> {
     stack: ctx.config.stack,
     plugins: ctx.config.plugins,
     deploy: ctx.config.deploy,
-    manifest: ctx.manifest,
+    // shellEntries: the same values, single-quoted for `export K=V` lines in sourced env files.
+    manifest: {
+      ...ctx.manifest,
+      shellEntries: Object.fromEntries(Object.entries(ctx.manifest.entries).map(([k, v]) => [k, shellQuote(String(v))])),
+    },
     compose: {},
   }
 

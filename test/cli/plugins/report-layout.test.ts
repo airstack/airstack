@@ -19,9 +19,10 @@ describe('lib/report.sh', () => {
       report_pass "✅ Disk: 12% of 290 GB"
       report_line "✅ Firewall: active, deny by default"
       REPORT_OVERVIEW="✅ Disk good: 88% free of 290 GB"
+      REPORT_DATE="Thu 2026-12-03"
       report_render "📊 VPS web-1" "Host: web-1 · 192.0.2.10" "290 GB disk · 46 GB RAM" "⏱ Uptime: 2 days"`)
     expect(out).toBe([
-      '<b>📊 VPS web-1 — Daily Status</b>',
+      '<b>📊 VPS web-1 — Daily Status · Thu 2026-12-03</b>',
       'Host: web-1 · 192.0.2.10',
       '290 GB disk · 46 GB RAM',
       '⏱ Uptime: 2 days',
@@ -47,6 +48,7 @@ describe('lib/report.sh', () => {
   it('all good: one line, no problems block', () => {
     const out = sh(`report_pass "✅ Docker"; report_render "📊 web-1" "Host: web-1" "1 GB disk"`)
     expect(out).toContain('<b>✅ All checks passed</b>')
+    expect(out).toMatch(/^<b>📊 web-1 — Daily Status · [A-Z][a-z]{2} \d{4}-\d{2}-\d{2}<\/b>\n/)
     expect(out).toContain('✅ 1 checks passed: Docker')
   })
 
