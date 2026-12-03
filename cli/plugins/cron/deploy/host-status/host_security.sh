@@ -32,7 +32,7 @@
 #   SECURITY_SSH_FAIL_WARN=200            [200]   WARN above this many failed logins (connections) in 24 h
 #   SECURITY_DOCKER_USERS="a b"           []      expected docker group members (unset = INFO list only)
 #   SECURITY_SUDO_USERS="a b"             []      expected NOPASSWD sudo users (unset = INFO list only)
-#   SECURITY_OUTBOUND_OK_PORTS="..."      [22 53 80 123 222 443 853 8443]
+#   SECURITY_OUTBOUND_OK_PORTS="..."      [22 53 80 123 222 443 853 8443]  ports or ranges (19000-19099)
 #   SECURITY_KNOWN_PROCS="proc ..."       []      processes pre-approved for new outbound destinations
 #   SECURITY_KNOWN_REMOTES="ip ip:port"   []      remotes pre-approved (exact IP, or IP:port)
 #   SECURITY_CONN_LEARN_DAYS=3            [3]     days after a baseline is created when new things are INFO only
@@ -117,7 +117,7 @@ done
 (( SECURITY_CHECK_TIMEOUT >= 1 )) || die "SECURITY_CHECK_TIMEOUT must be at least 1"
 case "$SECURITY_BUILTIN" in true|false) ;; *) die "SECURITY_BUILTIN must be true or false (got '$SECURITY_BUILTIN')" ;; esac
 for p in $SECURITY_OUTBOUND_OK_PORTS; do
-  [[ "$p" =~ ^[0-9]+$ ]] || die "SECURITY_OUTBOUND_OK_PORTS: '$p' is not a port number"
+  [[ "$p" =~ ^[0-9]+(-[0-9]+)?$ ]] || die "SECURITY_OUTBOUND_OK_PORTS: '$p' is not a port number or range (19000-19099)"
 done
 for p in $SECURITY_PUBLIC_PORTS; do
   [[ "$p" =~ ^[0-9]+(:[0-9]+)?(/(tcp|udp))?$ ]] || die "SECURITY_PUBLIC_PORTS: '$p' must look like 222, 222/tcp or 41641/udp"
@@ -1239,6 +1239,22 @@ check_secrets() {
 
 # --- Outbound sampler -------------------------------------------------------
 
+# awk helpers: okport_init(list) reads "22 443 19000-19099"; okport(p) is 1 when p is in the list.
+AWK_OKPORT='
+function okport_init(list,   t, i, n, a) {
+  n = split(list, t, " ")
+  for (i = 1; i <= n; i++) {
+    if (index(t[i], "-")) { split(t[i], a, "-"); nr++; lo[nr] = a[1] + 0; hi[nr] = a[2] + 0 }
+    else okp[t[i]] = 1
+  }
+}
+function okport(p,   i) {
+  if (p in okp) return 1
+  for (i = 1; i <= nr; i++) if (p + 0 >= lo[i] && p + 0 <= hi[i]) return 1
+  return 0
+}
+'
+
 # current outbound connections to public remotes -> "proc|ip|port" (sorted, unique)
 outbound_now() {
   local l e
@@ -1285,7 +1301,8 @@ check_outbound() {
   if ! sample_outbound; then
     if [[ -z "$(ss_est 2>/dev/null)" ]]; then emit INFO outbound "could not read connections (ss missing or not root)"; return 0; fi
     # No state: fall back to a plain snapshot.
-    nowc=$(outbound_now | awk -F'|' -v ok=" $SECURITY_OUTBOUND_OK_PORTS " 'index(ok, " " $3 " ") == 0 { printf "%s%s → %s:%s", (n++ ? ", " : ""), $1, $2, $3 } n >= 5 { exit }')
+    nowc=$(outbound_now | awk -F'|' -v ok="$SECURITY_OUTBOUND_OK_PORTS" "$AWK_OKPORT"'
+      BEGIN { okport_init(ok) } !okport($3) { printf "%s%s → %s:%s", (n++ ? ", " : ""), $1, $2, $3 } n >= 5 { exit }')
     [[ -n "$nowc" ]] && emit WARN outbound "connections on unusual ports now: $nowc"
     emit INFO outbound "state dir $SEC_STATE not writable; tracking new destinations is off"
     return 0
@@ -1294,8 +1311,8 @@ check_outbound() {
   created=$(sed -n 's/^#created=//p' "$f" | head -1)
   [[ -n "$created" ]] && (( NOW - created < SECURITY_CONN_LEARN_DAYS * 86400 )) && learning=1
   res=$(awk -v since="$((NOW - 86400))" -v learning="$learning" -v ok="$SECURITY_OUTBOUND_OK_PORTS" \
-            -v kprocs="$SECURITY_KNOWN_PROCS" -v kremotes="$SECURITY_KNOWN_REMOTES" '
-    BEGIN { FS = "|"; split(ok, t, " "); for (i in t) okp[t[i]] = 1
+            -v kprocs="$SECURITY_KNOWN_PROCS" -v kremotes="$SECURITY_KNOWN_REMOTES" "$AWK_OKPORT"'
+    BEGIN { FS = "|"; okport_init(ok)
             split(kprocs, t, " "); for (i in t) kp[t[i]] = 1; split(kremotes, t, " "); for (i in t) kr[t[i]] = 1 }
     /^#/ { next }
     NF >= 5 { k++; P[k] = $1; I[k] = $2; R[k] = $3; F[k] = $4; total++; if ($4 < since) known[$1] = 1 }
@@ -1305,7 +1322,7 @@ check_outbound() {
         if ((I[j] in kr) || ((I[j] ":" R[j]) in kr)) continue
         if (learning) { nl++; continue }
         newp = !(P[j] in known) && !(P[j] in kp) && P[j] != "?"
-        badport = !(R[j] in okp)
+        badport = !okport(R[j])
         dest = (I[j] ~ /:/ ? "[" I[j] "]" : I[j]) ":" R[j]
         if (newp || badport) {
           if (!(P[j] in why)) { order[++np] = P[j]; why[P[j]] = (newp ? "new process" : "unusual port") }

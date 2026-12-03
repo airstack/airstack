@@ -2,7 +2,7 @@
 # report.sh — layout of the daily Telegram report (sourced by host_alerter.sh --report).
 #
 # The report has four blocks:
-#   1. Header     title (REPORT_TITLE), host + IP, disk and RAM size, uptime
+#   1. Header     title (REPORT_TITLE) + date, host + IP, disk and RAM size, uptime
 #   2. Problems   one entry per problem: a bold title, indented detail lines, a "🔧" fix line
 #   3. Overview   one line per area: Disk, Memory, Security ("✅ Disk good: …")
 #   4. Passed     "✅ N checks passed: names" (REPORT_FULL=true lists every check and the details)
@@ -106,7 +106,8 @@ tg_esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&g
 # Uses: rep_* arrays, REPORT_OVERVIEW (lines), REPORT_DETAILS (lines, already HTML), REPORT_FULL.
 report_render() {
   local i n="${#rep_title[@]}" d
-  printf '<b>%s — Daily Status</b>\n' "$(tg_esc "$1")"
+  # The date is in the title: a missing report is easy to see (REPORT_DATE overrides, for tests).
+  printf '<b>%s — Daily Status · %s</b>\n' "$(tg_esc "$1")" "$(tg_esc "${REPORT_DATE:-$(date '+%a %Y-%m-%d')}")"
   shift
   for d in "$@"; do printf '%s\n' "$(tg_esc "$d")"; done
   printf '\n'

@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { nullLogger, setupProject } from '../helpers'
 import { loadConfig } from '../../support/legacy-config'
 import type { DeployContext, Plugin } from '../../../cli/types'
@@ -121,5 +122,27 @@ host:
     await stage(ctx)
 
     expect(existsSync(join(ctx.deployDir, 'plugins', 'nosource'))).toBe(false)
+  })
+
+  it('crons/.env quotes manifest values so `set -e` scripts can source it', async () => {
+    root = setupProject('', `
+stack:
+  installDir: /opt/test
+  projectName: test
+host:
+  hostname: test
+`)
+    const cronDir = join(import.meta.dirname, '../../../cli/plugins/cron')
+    const plugin: Plugin = { name: 'cron', sourceDir: cronDir, templates: { 'crons/.env': { src: 'templates/.env.hbs' } } }
+    const { stage } = await import('../../../cli/deploy/01b-stage')
+    const ctx = makeCtx(root, [plugin])
+    ctx.manifest.entries = {
+      ACCESS_ROLES: 'adminroot:docker=none,sudo=all deployuser:docker=none,sudo=/usr/local/bin/airstack',
+      QUOTE: "it's $HOME `x`",
+    }
+    await stage(ctx)
+    const env = join(ctx.deployDir, 'crons', '.env')
+    const out = execFileSync('bash', ['-euc', 'source "$1"; printf "%s|%s" "$ACCESS_ROLES" "$QUOTE"', '_', env], { encoding: 'utf8' })
+    expect(out).toBe("adminroot:docker=none,sudo=all deployuser:docker=none,sudo=/usr/local/bin/airstack|it's $HOME `x`")
   })
 })
