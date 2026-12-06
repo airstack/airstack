@@ -54,7 +54,13 @@ echo ""
 # ── Packages ─────────────────────────────────────────────────────────────────
 
 echo "Packages:"
-for pkg in docker-ce cronie fail2ban ufw auditd; do
+# Docker CE, or an existing Docker that has the compose plugin (docker.sh keeps either).
+if docker compose version >/dev/null 2>&1; then
+  pass "docker with compose ($(docker compose version --short 2>/dev/null))"
+else
+  fail "docker compose not available"
+fi
+for pkg in cronie fail2ban ufw auditd; do
   if dpkg -l "${pkg}" 2>/dev/null | grep -q '^ii'; then
     pass "${pkg} installed"
   else
