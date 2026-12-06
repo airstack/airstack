@@ -26,6 +26,15 @@ SYSBOX_SHA256="${SYSBOX_SHA256:-b7ac389e5a19592cadf16e0ca30e40919516128f6e1b7f99
 
 if command -v docker &>/dev/null; then
   echo "==> Docker already installed: $(docker --version)"
+  # A distro package (Ubuntu docker.io) has no compose plugin, and every stack deploy needs it.
+  # Never remove someone's Docker here: stop and name the fix.
+  CURRENT_STEP="docker compose check"
+  if ! docker compose version &>/dev/null; then
+    echo "ERROR: this Docker has no 'docker compose' (a distro package such as docker.io?)." >&2
+    echo "  Fix: install the compose plugin (apt-get install docker-compose-v2)," >&2
+    echo "  or remove this Docker (apt-get remove docker.io) and run this step again to get Docker CE." >&2
+    exit 1
+  fi
 else
   CURRENT_STEP="Docker GPG key"
   echo "==> Installing Docker CE..."

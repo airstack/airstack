@@ -150,17 +150,18 @@ Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com
 MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
 EOF
 
-# Systemd socket override — listen on BOTH ports during transition
+# Systemd socket override — listen on BOTH ports during transition.
+# List each port once: systemd cannot bind one address twice ("Address already in use"),
+# so a hardened port equal to the bootstrap port would take sshd down.
 CURRENT_STEP="SSH socket override"
 mkdir -p /etc/systemd/system/ssh.socket.d
-cat > /etc/systemd/system/ssh.socket.d/override.conf << EOF
-[Socket]
-ListenStream=
-ListenStream=0.0.0.0:${BOOT_PORT}
-ListenStream=[::]:${BOOT_PORT}
-ListenStream=0.0.0.0:${SSH_HARDENED_PORT}
-ListenStream=[::]:${SSH_HARDENED_PORT}
-EOF
+{
+  printf '[Socket]\nListenStream=\n'
+  printf 'ListenStream=0.0.0.0:%s\nListenStream=[::]:%s\n' "${BOOT_PORT}" "${BOOT_PORT}"
+  if [ "${SSH_HARDENED_PORT}" != "${BOOT_PORT}" ]; then
+    printf 'ListenStream=0.0.0.0:%s\nListenStream=[::]:%s\n' "${SSH_HARDENED_PORT}" "${SSH_HARDENED_PORT}"
+  fi
+} > /etc/systemd/system/ssh.socket.d/override.conf
 
 # Validate config before applying
 CURRENT_STEP="SSH config validation"
