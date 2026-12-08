@@ -178,6 +178,8 @@ if [[ "$SSH_KEYS_MANAGED" == true ]]; then
     key_lines[$u]+="$line"$'\n'
   done <<<"$SSH_KEYS"
   for u in "${key_users[@]}"; do
+    # Never the SSH admin or root: a Match block would make sshd ignore their own keys (lockout).
+    if [[ "$u" == "$SSH_USER" || "$u" == root ]]; then say "fail $u may not have managed keys (it is the SSH admin or root)"; [[ "$PLAN_ONLY" == true ]] || abort; exit 1; fi
     if ! id "$u" >/dev/null 2>&1; then say "fail user $u does not exist (host.ssh.authorizedKeys)"; [[ "$PLAN_ONLY" == true ]] || abort; exit 1; fi
   done
   write_keys() { mkdir -p "$KEYS_DIR" && chmod 755 /etc/airstack "$KEYS_DIR" && printf '%s' "$2" >"$KEYS_DIR/$1.airstack-new" && chmod 644 "$KEYS_DIR/$1.airstack-new" && mv "$KEYS_DIR/$1.airstack-new" "$KEYS_DIR/$1"; }

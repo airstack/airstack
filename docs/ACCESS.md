@@ -46,7 +46,7 @@ host:
       deployuser:
         - key: ssh-ed25519 AAAA... devops1
           from: [100.64.0.10]    # the source address (sshd from=); missing = warn
-          options: [restrict]    # optional: restrict, no-port-forwarding, no-agent-forwarding, no-X11-forwarding, no-pty, no-user-rc
+          options: [restrict]    # recommended: no forwarding, no pty. Also: no-port-forwarding, no-agent-forwarding, no-X11-forwarding, no-pty, no-user-rc
   console:                       # the provider console (KVM) login
     user: kvmroot
     passwordSecret: KVMROOT_PASSWORD   # generated on the first apply, kept in .airstack/secrets
@@ -91,7 +91,11 @@ example, to let a dev box reach this machine. Never give another machine the SSH
   same file adds the users to `AllowUsers`.
 - Missing `authorizedKeys`: airstack changes no keys. `authorizedKeys: {}`: airstack removes the
   keys and the sshd file it wrote.
+- Use `options: [restrict]` unless the user needs a terminal or port forwarding. Without it, the
+  key can reach ports that listen only on `127.0.0.1` on this machine (for example a database).
 - `--install` and `airstack fleet access <machine> --apply` write the keys. A plain deploy does not.
+- The SSH admin's own `authorized_keys` is not managed. `--install` adds the controller key when it is
+  missing and never removes a key. When you change the controller key, remove the old one by hand.
 
 ## airstack fleet access
 

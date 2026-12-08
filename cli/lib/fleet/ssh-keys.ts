@@ -57,7 +57,7 @@ export function parseSshKeys(v: unknown, add: Add): SshKeys | undefined {
       const options = list2(e.options)
       const badOpt = options.filter((o) => !KEY_OPTIONS.includes(o))
       if (badOpt.length) { add(`${k}.options`, `not allowed: ${badOpt.join(', ')}. Use: ${KEY_OPTIONS.join(', ')}`); return }
-      if (!from.length) add(`${k}.from`, 'not set: this key works from any address. Set the source address (for example its tailnet IP)', 'warn')
+      if (!from.some((f) => !f.startsWith('!') && f !== '*')) add(`${k}.from`, `${from.length ? 'matches any address' : 'not set: this key works from any address'}. Set the source address (for example its tailnet IP)`, 'warn')
       entries.push({ key, from, options })
     })
     out[user] = entries

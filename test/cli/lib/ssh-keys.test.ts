@@ -32,6 +32,14 @@ describe('host.ssh.authorizedKeys', () => {
     expect(c.issues).toEqual([expect.objectContaining({ level: 'warn', key: 'host.ssh.authorizedKeys.deployuser[0].from' })])
   })
 
+  it('from: [*] or only negations warn like a missing from', () => {
+    for (const from of [['*'], ['!192.0.2.4']]) {
+      const c = collect()
+      parseSshKeys({ deployuser: [{ key: KEY, from }] }, c.add)
+      expect(c.issues).toEqual([expect.objectContaining({ level: 'warn', message: expect.stringMatching(/matches any address/) })])
+    }
+  })
+
   it.each([
     ['not a key', { key: 'hello' }, /must be one public key line/],
     ['unknown key type', { key: 'ssh-dss AAAAB3Nza devops1' }, /must be one public key line/],
