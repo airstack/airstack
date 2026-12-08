@@ -20,6 +20,7 @@
 #   ROLLBACK_SECONDS          default 300
 #   SSH_KEYS_MANAGED=true|false  true = airstack owns the SSH keys of the users in SSH_KEYS
 #   SSH_KEYS                  one "user authorized_keys-line" per line (host.ssh.authorizedKeys; public keys)
+#   SSH_FORWARD_USERS         space-separated key users that get AllowTcpForwarding local (a key with forward:)
 # Input (stdin, first line): the console password (managed console only). Never in argv or env.
 #
 # Output: lines "ok <text>", "-> <text>", "warn <text>", "fail <text>"; the last line is
@@ -41,6 +42,7 @@ LOCK_SSH_PASSWORD="${LOCK_SSH_PASSWORD:-false}"
 ROLLBACK_SECONDS="${ROLLBACK_SECONDS:-300}"
 SSH_KEYS_MANAGED="${SSH_KEYS_MANAGED:-false}"
 SSH_KEYS="${SSH_KEYS:-}"
+SSH_FORWARD_USERS="${SSH_FORWARD_USERS:-}"
 
 SUDOERS_FILE=/etc/sudoers.d/airstack-console
 SSHD_FILE=/etc/ssh/sshd_config.d/10-airstack-console.conf
@@ -169,6 +171,7 @@ fi
 
 # ── 3b. SSH keys for other users (host.ssh.authorizedKeys) ───────────────────
 key_users=()
+fwd_users=()
 declare -A key_lines=()
 if [[ "$SSH_KEYS_MANAGED" == true ]]; then
   while IFS= read -r l; do
@@ -195,6 +198,10 @@ if [[ "$SSH_KEYS_MANAGED" == true ]]; then
   done
   if (( ${#key_users[@]} > 0 )); then
     want_conf="# airstack: SSH logins for other users (host.ssh.authorizedKeys). AllowUsers lines add up across files."$'\n'"AllowUsers ${key_users[*]}"$'\n'"Match User $(IFS=,; printf '%s' "${key_users[*]}")"$'\n'"    AuthorizedKeysFile $KEYS_DIR/%u"
+    fwd_users=()
+    for u in $SSH_FORWARD_USERS; do [[ -n "${key_lines[$u]+x}" ]] && fwd_users+=("$u"); done
+    # Local forwarding only (ssh -L). Each forward key limits its targets with permitopen=.
+    if (( ${#fwd_users[@]} > 0 )); then want_conf+=$'\n'"Match User $(IFS=,; printf '%s' "${fwd_users[*]}")"$'\n'"    AllowTcpForwarding local"; fi
     if [[ "$(cat "$SSHD_KEYS_FILE" 2>/dev/null)" != "$want_conf" ]]; then change "allow SSH logins for ${key_users[*]} with their keys only ($SSHD_KEYS_FILE)" write_file "$SSHD_KEYS_FILE" "$want_conf"; fi
   elif [[ -e "$SSHD_KEYS_FILE" ]]; then change "remove SSH logins for other users ($SSHD_KEYS_FILE)" rm -f "$SSHD_KEYS_FILE"
   fi
@@ -223,6 +230,10 @@ if [[ -n "$allow" ]] && ! grep -qxF "$SSH_USER" <<<"$allow"; then say "fail sshd
 for u in "${key_users[@]}"; do
   ak=$(eff "$u" | awk 'tolower($1) == "authorizedkeysfile" { $1 = ""; sub(/^ /, ""); print }')
   [[ "$ak" == "$KEYS_DIR/%u" ]] || { say "fail sshd does not read $KEYS_DIR/%u for $u (got: ${ak:-nothing})"; abort; }
+done
+for u in "${fwd_users[@]}"; do
+  tf=$(eff "$u" | awk 'tolower($1) == "allowtcpforwarding" { print tolower($2) }')
+  [[ "$tf" == local ]] || { say "fail sshd does not allow local forwarding for $u (got: ${tf:-nothing})"; abort; }
 done
 if (( changes > 0 )); then systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || { say "fail cannot reload sshd"; abort; }; fi
 say "ROLLBACK_UNIT=$UNIT"

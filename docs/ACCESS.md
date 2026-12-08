@@ -47,6 +47,7 @@ host:
         - key: ssh-ed25519 AAAA... build-1
           from: [100.64.0.10]    # the source address (sshd from=); missing = warn
           options: [restrict]    # recommended: no forwarding, no pty. Also: no-port-forwarding, no-agent-forwarding, no-X11-forwarding, no-pty, no-user-rc
+          forward: [127.0.0.1:3773]   # optional: ssh -L to these targets only (port may be *)
   console:                       # the provider console (KVM) login
     user: kvmroot
     passwordSecret: KVMROOT_PASSWORD   # generated on the first apply, kept in .airstack/secrets
@@ -93,6 +94,12 @@ example, to let a dev box reach this machine. Never give another machine the SSH
   keys and the sshd file it wrote.
 - Use `options: [restrict]` unless the user needs a terminal or port forwarding. Without it, the
   key can reach ports that listen only on `127.0.0.1` on this machine (for example a database).
+- `forward` lets the key open local port forwards (`ssh -L`), for example for a desktop app that
+  talks to a server on this machine. List each target as `host:port`. The port may be `*`. Use
+  `127.0.0.1` as the host: a target on another host warns, because the key then reaches past this
+  machine. airstack adds `AllowTcpForwarding local` for the user in the sshd file and
+  `permitopen="<target>"` to the key. The user's other keys get `no-port-forwarding`. Remote
+  forwards (`ssh -R`) stay off. With `restrict`, the key keeps no pty but may forward.
 - `--install` and `airstack fleet access <machine> --apply` write the keys. A plain deploy does not.
 - The SSH admin's own `authorized_keys` is not managed. `--install` adds the controller key when it is
   missing and never removes a key. When you change the controller key, remove the old one by hand.

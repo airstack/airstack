@@ -5,15 +5,20 @@
 //       - key: ssh-ed25519 AAAA... build-1
 //         from: [100.64.0.10]        # sshd from= (addresses, CIDRs, host patterns)
 //         options: [restrict]        # optional authorized_keys flags
+//         forward: [127.0.0.1:*]     # optional: local port forwarding (ssh -L) to these targets only
 //
 // Missing key = airstack changes nothing. A map (even {}) = airstack owns the keys of those users:
 // access.sh writes them to root-owned /etc/airstack/ssh-keys/<user>, and sshd reads ONLY that file
 // for them (Match User ... AuthorizedKeysFile), so the user cannot add a key. Only dev users may
 // have keys here: never the SSH admin, a sudo user, the stack owner or the console user.
+//
+// forward: a user with any forward key gets `AllowTcpForwarding local` in its sshd Match block
+// (access.sh). Each forward key gets permitopen="<target>" (and port-forwarding after restrict).
+// The user's other keys get no-port-forwarding, so only a key that says forward can forward.
 
 import { isPlainObject, type Plain } from '../merge.js'
 
-export interface SshKeyEntry { key: string; from: string[]; options: string[] }
+export interface SshKeyEntry { key: string; from: string[]; options: string[]; forward: string[] }
 export type SshKeys = Record<string, SshKeyEntry[]>
 
 type Add = (key: string, message: string, level?: 'fail' | 'warn') => void
@@ -25,6 +30,9 @@ const KEY_TYPES = ['ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-
 const KEY_RE = /^(\S+) ([A-Za-z0-9+/]+={0,3})( [^"\\\r\n]*)?$/
 // An sshd from= pattern: address, CIDR, or host pattern with * and ?, optionally negated with !.
 const FROM_RE = /^!?[0-9A-Za-z.:*?/_-]{1,253}$/
+// A permitopen target: host:port, IPv6 in brackets, port a number or *.
+const FORWARD_RE = /^(\[[0-9A-Fa-f:]+\]|[0-9A-Za-z.-]{1,253}):(\d{1,5}|\*)$/
+const LOOPBACK = ['127.0.0.1', 'localhost', '[::1]']
 /** authorized_keys flags that only take rights away (no command=, no environment=). */
 export const KEY_OPTIONS = ['restrict', 'no-port-forwarding', 'no-agent-forwarding', 'no-X11-forwarding', 'no-pty', 'no-user-rc']
 
@@ -44,7 +52,7 @@ export function parseSshKeys(v: unknown, add: Add): SshKeys | undefined {
     list.forEach((raw, i) => {
       const k = `${ukey}[${i}]`
       const e = (isPlainObject(raw) ? raw : { key: raw }) as Plain
-      for (const f of Object.keys(e)) if (!['key', 'from', 'options'].includes(f)) add(`${k}.${f}`, 'unknown key', 'warn')
+      for (const f of Object.keys(e)) if (!['key', 'from', 'options', 'forward'].includes(f)) add(`${k}.${f}`, 'unknown key', 'warn')
       const key = String(e.key ?? '').trim()
       const m = KEY_RE.exec(key)
       if (!m || !KEY_TYPES.includes(m[1])) {
@@ -57,8 +65,14 @@ export function parseSshKeys(v: unknown, add: Add): SshKeys | undefined {
       const options = list2(e.options)
       const badOpt = options.filter((o) => !KEY_OPTIONS.includes(o))
       if (badOpt.length) { add(`${k}.options`, `not allowed: ${badOpt.join(', ')}. Use: ${KEY_OPTIONS.join(', ')}`); return }
+      const forward = list2(e.forward)
+      const badFwd = forward.filter((t) => { const fm = FORWARD_RE.exec(t); return !fm || (fm[2] !== '*' && (Number(fm[2]) < 1 || Number(fm[2]) > 65535)) })
+      if (badFwd.length) { add(`${k}.forward`, `not a host:port target (port a number or *): ${badFwd.join(', ')}`); return }
+      if (forward.length && options.includes('no-port-forwarding')) { add(`${k}.forward`, 'conflicts with options: no-port-forwarding'); return }
+      const far = forward.filter((t) => !LOOPBACK.includes(t.replace(/:[^:]*$/, '')))
+      if (far.length) add(`${k}.forward`, `reaches past this machine: ${far.join(', ')}. Use 127.0.0.1:<port> unless the key must reach other hosts`, 'warn')
       if (!from.some((f) => !f.startsWith('!') && f !== '*')) add(`${k}.from`, `${from.length ? 'matches any address' : 'not set: this key works from any address'}. Set the source address (for example its tailnet IP)`, 'warn')
-      entries.push({ key, from, options })
+      entries.push({ key, from, options, forward })
     })
     out[user] = entries
   }
@@ -85,13 +99,28 @@ export function checkSshKeyUsers(keys: SshKeys | undefined, h: HostLike, add: Ad
   }
 }
 
-/** The authorized_keys line for one entry: [options,from="…"] key. Input is validated by parseSshKeys. */
-export function authorizedLine(e: SshKeyEntry): string {
-  const opts = [...e.options, ...(e.from.length ? [`from="${e.from.join(',')}"`] : [])]
+/**
+ * The authorized_keys line for one entry: [options,from="…",permitopen="…"] key. Input is validated
+ * by parseSshKeys. userForwards = another key of this user forwards, so sshd allows forwarding for
+ * the user: a key without forward then gets no-port-forwarding.
+ */
+export function authorizedLine(e: SshKeyEntry, userForwards = false): string {
+  const fwd = e.forward ?? []
+  const opts = [...e.options]
+  if (fwd.length && opts.includes('restrict')) opts.push('port-forwarding')
+  if (!fwd.length && userForwards && !opts.includes('restrict') && !opts.includes('no-port-forwarding')) opts.push('no-port-forwarding')
+  if (e.from.length) opts.push(`from="${e.from.join(',')}"`)
+  for (const t of fwd) opts.push(`permitopen="${t}"`)
   return opts.length ? `${opts.join(',')} ${e.key}` : e.key
+}
+
+/** Users with at least one forward key: sshd allows them local forwarding (SSH_FORWARD_USERS). */
+export function forwardUsers(keys: SshKeys): string[] {
+  return Object.entries(keys).filter(([, es]) => es.some((e) => (e.forward ?? []).length)).map(([u]) => u)
 }
 
 /** "user line" per key, one per line, for access.sh (SSH_KEYS). */
 export function sshKeysEnv(keys: SshKeys): string {
-  return Object.entries(keys).flatMap(([u, es]) => es.map((e) => `${u} ${authorizedLine(e)}`)).join('\n')
+  const fu = forwardUsers(keys)
+  return Object.entries(keys).flatMap(([u, es]) => es.map((e) => `${u} ${authorizedLine(e, fu.includes(u))}`)).join('\n')
 }
