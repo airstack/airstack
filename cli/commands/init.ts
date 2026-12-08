@@ -67,6 +67,7 @@ host:
   ip: 192.0.2.10                 # or a secret: ip: \${WEB1_IP}
   timezone: UTC
   dockerSubnet: 10.200.0.0/24    # the shared Docker network (required)
+  swap: 8G                       # swap file --install creates when the box has no swap (size or none)
   ssh:
     user: adminroot              # the admin who runs deploys (default: users.sudo)
     port: 222                    # SSH port after setup (required)

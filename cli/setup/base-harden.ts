@@ -86,6 +86,7 @@ export async function cmdHarden(ctx: SetupContext) {
       SUDO_USER: sudoUser,
       SSH_HARDENED_PORT: String(hardenedPort),
       SSH_BOOTSTRAP_PORT: String(config.host.sshBootstrapPort ?? 22),
+      SWAP_SIZE: config.host.swap ?? '',
       FINALIZE: flags.finalize ? 'true' : '',
     },
   })

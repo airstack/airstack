@@ -104,6 +104,23 @@ describe('machine loading', () => {
     expect(f).toMatch(/airstack has no default/)
   })
 
+  it('host.swap: missing warns, a bad size fails, a size or none passes', () => {
+    const base = 'machine: ops2\nroot: /srv/airstack\nhost: { ip: 203.0.113.20, console: false, dockerSubnet: 10.200.0.0/24, ssh: { port: 222 }, users: { sudo: adminroot, stack: stackroot }'
+    const swapIssues = (extra: string) => {
+      write('machines/ops2/machine.yaml', `${base}${extra} }\n`)
+      return loadMachine(loadFleet(root), 'ops2').issues.filter((i) => i.key === 'host.swap')
+    }
+    expect(swapIssues('')).toEqual([expect.objectContaining({ level: 'warn', message: expect.stringMatching(/creates no swap file/) })])
+    expect(swapIssues(', swap: 8gb')).toEqual([expect.objectContaining({ level: 'fail' })])
+    expect(swapIssues(', swap: 0G')).toEqual([expect.objectContaining({ level: 'fail' })])
+    expect(swapIssues(', swap: false')).toEqual([expect.objectContaining({ level: 'fail', message: expect.stringMatching(/not false/) })])
+    expect(swapIssues(', swap: 8')).toEqual([expect.objectContaining({ level: 'fail' })])
+    expect(swapIssues(', swap: 8G')).toEqual([])
+    expect(swapIssues(', swap: 512M')).toEqual([])
+    expect(swapIssues(', swap: none')).toEqual([])
+    expect(loadMachine(loadFleet(root), 'ops2').host.swap).toBe('none')
+  })
+
   it('machine key must match the file name', () => {
     write('machines/ops2/machine.yaml', 'machine: ops3\nhost: { ip: 203.0.113.20 }\n')
     expect(fails(loadMachine(loadFleet(root), 'ops2').issues).join()).toMatch(/must equal the file name 'ops2'/)

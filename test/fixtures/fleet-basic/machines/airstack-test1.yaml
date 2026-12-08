@@ -5,6 +5,7 @@ host:
   ip: ${TEST1_IP}
   timezone: America/Los_Angeles
   dockerSubnet: 10.200.0.0/24
+  swap: 8G
   ssh: { user: adminroot, port: 22, key: ~/.ssh/id_ed25519 }
   users:
     sudo: adminroot
