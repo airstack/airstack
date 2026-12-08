@@ -8,7 +8,8 @@ import { compose, services } from '../../node/compose.js'
 import { cronScript, runWithEnv, securityScript } from '../../node/host-scripts.js'
 import { findUnit, unitNames, type NodeInfo, type NodeUnit } from '../../node/units.js'
 import { Store } from '../../node/store.js'
-import { EXIT, type Output } from '../../lib/output.js'
+import { pluginCmd } from './plugin.js'
+import { EXIT, Output } from '../../lib/output.js'
 
 /** One line per unit: containers running, plus disk and memory. */
 export function statusCmd(info: NodeInfo, out: Output): number {
@@ -85,8 +86,22 @@ export function checkCmd(info: NodeInfo, args: string[], out: Output): number {
     else if (st === 'OK' && verbose) out.ok(msg)
     else if (st === 'INFO' && verbose) out.info(`     ${msg}`)
   }
+  // Plugin checks (the report path above gets them from host_alerter.sh). Fast checks only.
+  pluginChecks(info, verbose, out)
   if (out.code() === EXIT.OK) out.ok('all checks passed (-v lists them)')
   return out.code()
+}
+
+/** Plugin checks into `out`: problems and their fixes always, ok lines only with -v. */
+function pluginChecks(info: NodeInfo, verbose: boolean, out: Output): void {
+  const tmp = new Output(() => {})
+  pluginCmd(info, ['--checks'], tmp)
+  let lastWasOk = false
+  for (const line of tmp.lines) {
+    const [kind, ...rest] = line.replace(/\x1b\[[0-9;]*m/g, '').split(/ +/)
+    const msg = rest.join(' ')
+    if (kind === 'ok') { lastWasOk = true; if (verbose) out.ok(msg) } else if (kind === 'warn') { lastWasOk = false; out.warn(msg) } else if (kind === 'fail') { lastWasOk = false; out.fail(msg) } else if (kind === '->' && !lastWasOk) out.next(msg)
+  }
 }
 
 /**

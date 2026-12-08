@@ -11,6 +11,7 @@ import { checkCmd, logsCmd, reportCmd, statusCmd } from './read.js'
 import { configCmd } from './config.js'
 import { driftCmd, historyCmd, recordDeployCmd, snapshotCmd } from './history.js'
 import { applyCmd, restartCmd, rollbackCmd } from './repair.js'
+import { pluginCmd } from './plugin.js'
 
 export const MACHINE_USAGE = `Usage: airstack machine <command>
 
@@ -22,6 +23,7 @@ Read (change nothing):
   config read <unit> [<file>]    list managed files, or show one with secrets redacted
   config diff [<unit>] [--since <rev>]   box edits since the last deploy (redacted)
   history [<unit>] [-n N]        config history (deploys, box edits, rollbacks)
+  plugin [<ref> <command>]       plugin commands, e.g. plugin airstack/pmg check (some repair)
 
 Repair (change the machine):
   snapshot [<unit>]              save box edits in the config history now
@@ -47,6 +49,7 @@ const COMMANDS: Record<string, Handler> = {
   rollback: rollbackCmd,
   drift: driftCmd,
   'record-deploy': recordDeployCmd,
+  plugin: (i, a, o) => pluginCmd(i, a, o),
 }
 
 export function machineCommand(args: string[], out: Output): number {

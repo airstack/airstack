@@ -85,7 +85,7 @@ describe('airstack CLI', () => {
     const r = run(['frobnicate'], elsewhere)
     expect(r.code).toBe(3)
     expect(r.out).toMatch(/unknown verb: frobnicate/)
-    expect(run(['cf-tunnel', 'verify'], elsewhere).out).toMatch(/airstack fleet plugin <machine> cf-tunnel verify/)
+    expect(run(['cf-tunnel', 'verify'], elsewhere).out).toMatch(/airstack fleet plugin <machine> airstack\/cloudflare verify/)
   })
 })
 
@@ -97,6 +97,9 @@ describe('airstack deploy --stage', () => {
       expect(r.out).toContain(`ok   airstack-test1/${u}: staged`)
     }
     const dir = join(root, '.airstack/deploy/airstack-test1')
+    // Each unit's manifest names its plugin refs (airstack machine plugin reads it on the node).
+    expect(readFileSync(join(dir, 'airstack/etc/stacks/airstack.env'), 'utf8')).toMatch(/^AIRSTACK_PLUGINS=airstack\/cron airstack\/tailscale$/m)
+    expect(readFileSync(join(dir, 'devstack/etc/stacks/devstack.env'), 'utf8')).toMatch(/^AIRSTACK_PLUGINS=airstack\/cron hello$/m)
     const compose = readFileSync(join(dir, 'cliproxy/docker-compose.yml'), 'utf8')
     expect(compose).toContain('container_name: cliproxy-cli-proxy-api')
     // The config is a directory mount (a single-file mount breaks on rename-saves).

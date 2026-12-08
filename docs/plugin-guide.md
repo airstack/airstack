@@ -137,6 +137,29 @@ ctx.registeredFiles.hostFiles.push(`/etc/cron.d/${projectName}_myCron`)
 ctx.registeredFiles.scripts.exclude.push('plugins/myPlugin/lib/helpers.sh')
 ```
 
+### 9. Node commands and checks (built-in plugins only)
+
+A built-in plugin can export `node` next to `register`. It runs on the machine through
+`airstack machine plugin <ref> <command>` and `airstack machine plugin --checks`:
+
+```typescript
+export const node: PluginNodeModule = {
+  commands: {
+    check: { description: 'reads only', run: (args, ctx) => { ctx.out.ok('fine'); return ctx.out.code() } },
+  },
+  // host_alerter.sh calls this every 15 minutes (autoRepair) and for the daily report (deep).
+  check: (ctx, { autoRepair, deep }) => { /* ok / warn / fail lines on ctx.out; ctx.out.next(fix) */ },
+}
+```
+
+- Settings come from the unit's manifest (`ctx.manifest`, root-owned). Write them in pre-stage
+  with `ctx.manifest.entries`. Never read a file that a non-root user can write.
+- `airstack machine` runs as root. Run user programs as that user (`runuser -u <user>`), never as root.
+- Line format: `<title>: <detail>`. The daily report uses the part before `: ` as the title.
+  Keep alert text steady between runs (no counters or times), or the alerter alerts every 15 minutes.
+- Repairs only on `autoRepair` and only when the plugin config allows it.
+- Fleet plugins cannot have node code: the node never loads code from the fleet.
+
 ## Anti-Patterns
 
 ### Don't use `ctx.templateContext`

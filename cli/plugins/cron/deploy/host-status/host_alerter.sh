@@ -13,6 +13,8 @@
 #   SECURITY_SCRIPT (${INSTALL_DIR}/plugins/cron/host-status/host_security.sh): override the path
 #   SECURITY_SAMPLE (true): the 15-minute run also records outbound connections (host_security.sh --sample)
 #   All SECURITY_* knobs of host_security.sh pass through (SECURITY_SKIP, SECURITY_PUBLIC_PORTS, ...).
+# Plugins: PLUGIN_CHECKS (true): run `airstack machine plugin --checks` (both modes; 15-minute run
+#   with --auto-repair, report with --deep). PLUGIN_TIMEOUT (300 s). AIRSTACK_BIN (/usr/local/bin/airstack).
 # Cron env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 #
 # NOTE: Linux-only — uses /proc/meminfo, df --output, md5sum, stat -c
@@ -310,6 +312,70 @@ access_alerts() {
 join_lines() { local IFS=';'; printf '%s' "$*" | sed 's/;/; /g'; }
 # <<< access-guard
 
+# >>> plugin-checks (test/cli/plugins/alerter-plugins.test.ts runs this block alone)
+# Checks of built-in plugins (airstack/pmg, …) through `airstack machine plugin --checks`. Its lines
+# start with ok / warn / fail; a "->" line is the fix for the problem line before it.
+# PLUGIN_CHECKS=false turns them off. AIRSTACK_BIN: the airstack binary (/usr/local/bin/airstack).
+# plugin_checks ARGS... -> PLUGIN_OUT. Returns 0 ran, 1 failed to run, 2 off (or no airstack binary).
+plugin_checks() {
+  local bin="${AIRSTACK_BIN:-/usr/local/bin/airstack}" rc=0
+  PLUGIN_OUT=""
+  [[ "${PLUGIN_CHECKS:-true}" == true && -x "$bin" ]] || return 2
+  if command -v timeout >/dev/null 2>&1; then
+    PLUGIN_OUT=$(NO_COLOR=1 timeout -k 5 "${PLUGIN_TIMEOUT:-300}" "$bin" machine plugin --checks "$@" 2>/dev/null) || rc=$?
+  else
+    PLUGIN_OUT=$(NO_COLOR=1 "$bin" machine plugin --checks "$@" 2>/dev/null) || rc=$?
+  fi
+  (( rc <= 2 )) || return 1   # 0 ok, 1 warnings, 2 failures; anything else means it did not run
+  return 0
+}
+
+# 15-minute run: warn and fail lines become alerts. --auto-repair lets each plugin repair what its
+# config allows (airstack/pmg repair: true). A repair is an ok line: no alert, one line in this log.
+plugin_alerts() {
+  local line rc=0
+  plugin_checks --auto-repair || rc=$?
+  case $rc in
+    2) return 0 ;;
+    1) alerts+=("⚠️ Plugin checks failed to run (sudo airstack machine plugin --checks)"); return 0 ;;
+  esac
+  while IFS= read -r line; do
+    case "$line" in
+      "fail "*) alerts+=("🔴 ${line#fail }") ;;
+      "warn "*) alerts+=("⚠️ ${line#warn }") ;;
+      "ok "*repaired*) echo "$(date -Iseconds) plugin: ${line#ok   }" ;;
+    esac
+  done <<<"$PLUGIN_OUT"
+  return 0
+}
+
+# Daily report: every line joins the report (problems with their fix, passes in the summary).
+# --deep adds the slow checks (pmg setup doctor). Needs lib/report.sh.
+plugin_report() {
+  local line rest rc=0 last=""
+  plugin_checks --deep || rc=$?
+  case $rc in
+    2) return 0 ;;
+    1) report_problem "⚠️" "Plugin checks failed to run" "" "sudo airstack machine plugin --checks --deep"; return 0 ;;
+  esac
+  while IFS= read -r line; do
+    case "$line" in
+      "fail "*|"warn "*)
+        rest="${line#* }"; rest="${rest#"${rest%%[! ]*}"}"
+        if [[ "$rest" == *": "* ]]; then
+          report_problem "$([[ "$line" == fail* ]] && echo "❌" || echo "⚠️")" "${rest%%: *}" "${rest#*: }"
+        else
+          report_problem "$([[ "$line" == fail* ]] && echo "❌" || echo "⚠️")" "$rest"
+        fi
+        last=problem ;;
+      "ok "*) report_pass "✅ ${line#ok   }"; last="" ;;
+      "-> "*) [[ "$last" == problem ]] && rep_fix[${#rep_fix[@]} - 1]="${line#->   }" ;;
+    esac
+  done <<<"$PLUGIN_OUT"
+  return 0
+}
+# <<< plugin-checks
+
 # >>> report-format (tests run this block alone)
 # Telegram HTML -> plain text (REPORT_OUTPUT=stdout).
 html_to_text() { sed -e 's/<[^>]*>//g' -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e 's/&amp;/\&/g'; }
@@ -439,6 +505,9 @@ if $REPORT_MODE; then
     sec_problems=$(( ${#rep_title[@]} - before ))
   fi
 
+  # Plugins (airstack machine plugin --checks --deep): e.g. airstack/pmg shims and pmg doctor.
+  plugin_report
+
   # Overview: one line per area.
   disk_icon="✅"; disk_word="good"
   if (( disk_pct > DISK_THRESHOLD )) || $inode_bad || (( DISK_FREE_MIN_GB > 0 && disk_free_gb < DISK_FREE_MIN_GB )); then disk_icon="⚠️"; disk_word="low"; fi
@@ -496,6 +565,7 @@ fi
 trap 'security_sample' EXIT
 mem_record || true
 access_alerts   # before the Telegram check: onScan: stop must work without Telegram
+plugin_alerts   # before the Telegram check too: plugin repairs must run without Telegram
 if ! $TELEGRAM_CONFIGURED; then exit 0; fi
 
 current_state=$(printf '%s\n' "${alerts[@]}" 2>/dev/null | sort | md5sum | cut -d' ' -f1)

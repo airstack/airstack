@@ -14,7 +14,7 @@ airstack fleet config <machine> [<instance>]
 airstack fleet check [<machine>... | '<pattern>' | --all]
 airstack fleet access <machine> [--apply] [--reset-password]
 airstack fleet images [<machine>... | '<pattern>' | --all] [--offline]
-airstack fleet plugin <machine> <command> [args]
+airstack fleet plugin <machine> <ref> [<command>] [args] [--unit <name>]
 airstack fleet update [<machine>... | '<pattern>' | --all]
 airstack fleet install <version> <machine>...
 airstack fleet --help
@@ -274,29 +274,41 @@ What it changes: nothing.
 
 ## fleet plugin
 
-Runs a plugin command for one machine. airstack loads the plugins of all units of the machine
-and runs the first command with that name.
+Runs a plugin command for one machine. You name the plugin by its ref, as the machine file does:
+`airstack/<name>` for a built-in, a bare name for a fleet plugin. So two plugins with the same
+name never clash.
 
 | Argument | Meaning |
 |---|---|
 | `<machine>` | Machine name. Required. |
-| `<command>` | Plugin command. Required. |
+| `<ref>` | The plugin ref, for example `airstack/cloudflare`. Required. |
+| `<command>` | Only when the plugin has more than one command. |
 | `[args]` | Passed to the command. |
+| `--unit <name>` | Before `<ref>`: the unit, when several units of the machine use the plugin. |
 
 Built-in plugin commands:
 
-| Command | Plugin | Subcommands |
-|---|---|---|
-| `cf-tunnel` | `airstack/cloudflare` | `verify`, `verify-api-token`, `list-tunnels`, `create-tunnel <name>` |
-| `tailscale` | `airstack/tailscale` | `status`, `apply` |
-| `backup` | `airstack/backup` | see `backup --help` |
+| Ref | Subcommands |
+|---|---|
+| `airstack/cloudflare` | `verify`, `verify-api-token`, `list-tunnels`, `create-tunnel <name>` |
+| `airstack/tailscale` | `status`, `apply` |
+| `airstack/backup` | see `airstack/backup --help` |
 
-When the command does not exist, airstack lists the commands of that machine and exits 3. When the
-machine has config errors, it exits 2 and runs nothing.
+The old form `fleet plugin <machine> <command>` (for example `cf-tunnel verify`) still works when
+exactly one plugin of the machine has that command. It prints a `warn` line with the new form and
+exits 1. When several plugins have the command, it fails, lists them and runs nothing (before, it
+ran the first one).
+
+When the plugin does not exist, airstack lists the plugin commands of that machine and exits 3.
+When the machine has config errors, it exits 2 and runs nothing.
 
 ```
-$ airstack fleet plugin web-1 cf-tunnel verify
+$ airstack fleet plugin web-1 airstack/cloudflare verify
 ```
+
+Plugin commands that run on the machine itself (for example `airstack/pmg check`) are node
+commands: `airstack ssh <machine> -- airstack machine plugin airstack/pmg check`
+(see [machine.md](machine.md#plugin-commands)).
 
 What it changes: depends on the command. `verify` and `status` read. `create-tunnel` creates a
 tunnel in your Cloudflare account and saves its token as `CLOUDFLARE_TUNNEL_TOKEN` in

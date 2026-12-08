@@ -60,6 +60,8 @@ These commands change nothing (except: `config diff` saves box edits in the hist
 | `config diff [<unit>] [--since <rev>]` | Box edits since the last deploy (or since `<rev>`), redacted. Without a unit: all units. |
 | `history [<unit>] [-n N]` | The config history: deploys, box edits, rollbacks. `-n`: number of entries (default 20). |
 
+| `plugin [<ref> <command>]` | Node commands of plugins, for example `plugin airstack/pmg check`. See [Plugin commands](#plugin-commands). |
+
 Notes:
 
 - `check` uses the checks of the daily report when the machine has the `host_alerter_report`
@@ -83,6 +85,36 @@ rollback. Then it commits `rollback to <rev>`.
 
 `apply` prints `-> airstack pull <machine>` after it saved edits: bring the edits into the fleet
 repo, or the next deploy refuses to overwrite them (see [deploy.md](deploy.md#drift-guard-and---force)).
+
+## Plugin commands
+
+Some built-in plugins have commands that run on the node.
+
+```
+airstack machine plugin                                  list plugins and their commands
+airstack machine plugin <ref> <command> [args] [--unit <name>]
+airstack machine plugin --checks [--auto-repair] [--deep]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<ref>` | The plugin as the machine file names it, for example `airstack/pmg`. A bare name is a fleet plugin. Fleet plugins have no node commands. |
+| `<command>` | A command of that plugin. A wrong name lists the commands. |
+| `--unit <name>` | The unit, when several units use the plugin. |
+| `--checks` | Runs the check of every plugin that has one. `host_alerter.sh` calls this. |
+| `--auto-repair` | With `--checks`: repair what the plugin config allows. The 15-minute alerter run uses it. |
+| `--deep` | With `--checks`: slower checks too. The daily report uses it. |
+
+Which plugins a unit uses comes from its manifest, `/etc/airstack/stacks/<project>.env`
+(`AIRSTACK_PLUGINS`). Deploy writes it, and root owns it. So only a deploy can turn a plugin on
+here. The command runs as root, so airstack never loads plugin code from the fleet or from a unit
+directory. Only built-in plugins can have node commands.
+
+| Plugin | Commands | Docs |
+|---|---|---|
+| `airstack/pmg` | `check` (reads), `doctor` (reads), `repair` (changes the user's pmg shims) | [PMG.md](../PMG.md) |
+
+`check` also shows the fast plugin checks when the machine has no `host_alerter_report` cron.
 
 ## Config history
 
@@ -181,3 +213,4 @@ Deploy calls two more commands over SSH. They print one JSON line. Do not use th
 - `apply`: a commit, and containers of the unit.
 - `restart`: containers of the unit.
 - `rollback`: the unit's managed files, commits in `<root>/.stack`, containers of the unit.
+- `plugin`: depends on the command (see the table in [Plugin commands](#plugin-commands)).

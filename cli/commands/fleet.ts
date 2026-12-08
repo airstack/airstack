@@ -10,6 +10,7 @@ import { lintMachine } from '../lib/fleet-lint.js'
 import { isPlainObject, joinPath } from '../lib/merge.js'
 import { EXIT, type Output } from '../lib/output.js'
 import { secretsFile, upsertSecret } from '../lib/secrets-writer.js'
+import type { PluginCommand } from '../types.js'
 
 export const FLEET_USAGE = `Usage: airstack fleet <command>
 
@@ -19,7 +20,7 @@ export const FLEET_USAGE = `Usage: airstack fleet <command>
   check [<machine>...]          validate the fleet offline (refs, scopes, secrets, names, users, ports, networks)
   access <machine> [--apply]    login access: console user, su, SSH admin password (plan; --apply changes it)
   images [<machine>...]         image per service: fleet config, running, newest tag (--offline: config only)
-  plugin <machine> <cmd> [args] run a plugin command for that machine (e.g. cf-tunnel verify)
+  plugin <machine> <ref> [args] run a plugin command for that machine (e.g. airstack/cloudflare verify)
   update [<machine>...]         put the pinned airstack version on machines (airstack.yaml)
   install <version> <machine>... put a given airstack version on machines
 
@@ -179,14 +180,64 @@ function originOf(origins: Map<string, string>, key: string): string {
   return '?'
 }
 
-/** Run a plugin sub-command (cf-tunnel, backup, tailscale, …) against one machine's units. */
+/** One plugin command a unit offers: the ref and unit it comes from. */
+export interface PluginCommandOffer { ref: string; unit: string; command: string }
+
+export type PluginPick =
+  | { ok: true; offer: PluginCommandOffer; args: string[]; deprecated?: string }
+  | { ok: false; message: string; list?: string[] }
+
+/**
+ * Pick the command for `fleet plugin <machine> <ref> [<command>] [args]` (--unit already applied).
+ * A plugin with one command takes the args directly (airstack/tailscale status); with several, the
+ * first arg names the command. The old form `<command> [args]` still works when exactly one
+ * plugin offers that command (with a warning); when several do, it fails and lists them.
+ */
+export function pickPluginCommand(offers: PluginCommandOffer[], args: string[]): PluginPick {
+  const [first, ...rest] = args
+  const byRef = offers.filter((o) => o.ref === first)
+  const listAll = offers.map((o) => `${o.ref} ${o.command}  (${o.unit})`)
+  if (byRef.length > 0) {
+    const units = [...new Set(byRef.map((o) => o.unit))]
+    if (units.length > 1) return { ok: false, message: `${first} is used by several units (${units.join(', ')}): add --unit <name>` }
+    if (byRef.length === 1) {
+      const skip = rest[0] === byRef[0].command ? 1 : 0 // also accept the explicit command name
+      return { ok: true, offer: byRef[0], args: rest.slice(skip) }
+    }
+    const hit = byRef.find((o) => o.command === rest[0])
+    if (hit) return { ok: true, offer: hit, args: rest.slice(1) }
+    return { ok: false, message: `${first} has several commands: name one`, list: byRef.map((o) => `${o.ref} ${o.command}`) }
+  }
+  const byCmd = offers.filter((o) => o.command === first)
+  if (byCmd.length === 1) {
+    const o = byCmd[0]
+    return { ok: true, offer: o, args: rest, deprecated: `'fleet plugin <machine> ${first}' is the old form: use 'fleet plugin <machine> ${o.ref}${offers.filter((x) => x.ref === o.ref).length > 1 ? ` ${o.command}` : ''} …'` }
+  }
+  if (byCmd.length > 1 && new Set(byCmd.map((o) => o.ref)).size === 1) {
+    return { ok: false, message: `${byCmd[0].ref} is used by several units (${byCmd.map((o) => o.unit).join(', ')}): add --unit <name>` }
+  }
+  if (byCmd.length > 1) {
+    return { ok: false, message: `several plugins have a command '${first}': name the plugin ref`, list: byCmd.map((o) => `${o.ref} ${o.command}  (${o.unit})`) }
+  }
+  return { ok: false, message: `no plugin '${first}' with commands on this machine`, list: listAll }
+}
+
+/** Run a plugin command (airstack/cloudflare verify, airstack/tailscale status, …) for one machine. */
 async function pluginCmd(fleet: Fleet, args: string[], out: Output): Promise<number> {
-  const [name, cmdName, ...cmdArgs] = args
-  if (!name || !cmdName) {
-    out.fail('usage: airstack fleet plugin <machine> <command> [args]')
+  const USAGE = 'airstack fleet plugin <machine> <ref> [<command>] [args] [--unit <name>]'
+  const pos: string[] = []
+  let unitName = ''
+  // --unit is only read before the plugin args start (after <machine> <ref>).
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--unit' && pos.length < 2) unitName = args[++i] ?? ''
+    else pos.push(args[i])
+  }
+  const [name, ...cmdArgs] = pos
+  if (!name || cmdArgs.length === 0) {
+    out.fail(`usage: ${USAGE}`)
     return EXIT.USAGE
   }
-  const m = oneMachine(fleet, [name], out, 'airstack fleet plugin <machine> <command> [args]')
+  const m = oneMachine(fleet, [name], out, USAGE)
   if (!m) return EXIT.USAGE
   if (m.issues.some((i) => i.level === 'fail')) {
     printIssues(fleet, m.issues, out)
@@ -195,33 +246,45 @@ async function pluginCmd(fleet: Fleet, args: string[], out: Output): Promise<num
   const { buildUnits } = await import('../lib/units.js')
   const { loadPluginRef } = await import('../lib/fleet-check.js')
   const { createRemoteExecutor, sshConfigFromHost } = await import('../lib/ssh.js')
-  const available: string[] = []
-  for (const unit of buildUnits(fleet, m)) {
+  const units = buildUnits(fleet, m).filter((u) => !unitName || u.name === unitName)
+  if (unitName && units.length === 0) {
+    out.fail(`${m.name}: no unit '${unitName}'`)
+    return EXIT.USAGE
+  }
+  const offers: PluginCommandOffer[] = []
+  const loaded = new Map<string, { unit: (typeof units)[number]; cmd: PluginCommand }>()
+  for (const unit of units) {
     for (const { ref, config } of unit.pluginRefs) {
       const { plugin } = await loadPluginRef(fleet.root, ref, config)
-      for (const c of Object.keys(plugin.commands ?? {})) available.push(`${c} (${unit.name}: ${ref})`)
-      const cmd = plugin.commands?.[cmdName]
-      if (!cmd) continue
-      const ssh = sshConfigFromHost(unit.config.host)
-      await cmd.run(cmdArgs, {
-        config: unit.config,
-        ssh,
-        remote: ssh.host ? createRemoteExecutor(ssh) : undefined,
-        log: { error: console.error, warn: console.warn, info: console.log, debug: () => {} },
-        projectRoot: unit.projectRoot,
-        sharedPaths: unit.sharedPaths,
-        updateConfig: (dotPath: string) => {
-          throw new Error(`updateConfig(${dotPath}) is not supported for fleet machines yet: put the value in .airstack/secrets/${m.name}.jsonc`)
-        },
-        saveSecret: async (key: string, value: string) => {
-          await upsertSecret(fleet.root, m.name, key, value)
-          return relative(process.cwd(), secretsFile(fleet.root, m.name))
-        },
-      })
-      return EXIT.OK
+      for (const [command, cmd] of Object.entries(plugin.commands ?? {})) {
+        offers.push({ ref, unit: unit.name, command })
+        loaded.set(`${unit.name}\0${ref}\0${command}`, { unit, cmd })
+      }
     }
   }
-  out.fail(`no plugin command '${cmdName}' on ${m.name}`)
-  for (const a of available) out.info(`  ${a}`)
-  return EXIT.USAGE
+  const pick = pickPluginCommand(offers, cmdArgs)
+  if (!pick.ok) {
+    out.fail(`${m.name}: ${pick.message}`)
+    for (const l of pick.list ?? []) out.info(`  ${l}`)
+    return EXIT.USAGE
+  }
+  if (pick.deprecated) out.warn(pick.deprecated)
+  const { unit, cmd } = loaded.get(`${pick.offer.unit}\0${pick.offer.ref}\0${pick.offer.command}`)!
+  const ssh = sshConfigFromHost(unit.config.host)
+  await cmd.run(pick.args, {
+    config: unit.config,
+    ssh,
+    remote: ssh.host ? createRemoteExecutor(ssh) : undefined,
+    log: { error: console.error, warn: console.warn, info: console.log, debug: () => {} },
+    projectRoot: unit.projectRoot,
+    sharedPaths: unit.sharedPaths,
+    updateConfig: (dotPath: string) => {
+      throw new Error(`updateConfig(${dotPath}) is not supported for fleet machines yet: put the value in .airstack/secrets/${m.name}.jsonc`)
+    },
+    saveSecret: async (key: string, value: string) => {
+      await upsertSecret(fleet.root, m.name, key, value)
+      return relative(process.cwd(), secretsFile(fleet.root, m.name))
+    },
+  })
+  return pick.deprecated ? EXIT.WARN : EXIT.OK
 }

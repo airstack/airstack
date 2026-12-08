@@ -275,7 +275,7 @@ async function tailscaleCommand(args: string[], ctx: PluginCommandContext): Prom
       break
     }
     case '--help': case '-h': case '':
-      console.log(`Usage: airstack fleet plugin <machine> tailscale <command>
+      console.log(`Usage: airstack fleet plugin <machine> airstack/tailscale <command>
 
 Commands:
   status   Show tailnet peers, this box's tailnet IP, and tailnet port rules
@@ -286,7 +286,7 @@ Commands:
 Install + login: airstack deploy <machine> --install --step tailscale`)
       break
     default:
-      console.error(`Unknown tailscale command: ${command}. Run: airstack fleet plugin <machine> tailscale --help`)
+      console.error(`Unknown tailscale command: ${command}. Run: airstack fleet plugin <machine> airstack/tailscale --help`)
       process.exit(1)
   }
 }
