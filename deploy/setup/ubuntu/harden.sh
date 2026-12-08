@@ -18,6 +18,8 @@ set -euo pipefail
 #   SWAP_SIZE            Swap file size from host.swap (8G, 512M), or none. Empty = no swap file.
 #   FINALIZE             If "true", run phase 2 (close the bootstrap port)
 #   SSH_BOOTSTRAP_PORT   Port of the fresh machine (default: 22)
+#   SSH_EXPOSE           host.ssh.expose. tailscale = allow SSH on tailscale0 only, never publicly
+#                        (a re-run must not undo the lockdown)
 #
 # Output: SETUP_HARDEN_OK or SETUP_HARDEN_FINALIZE_OK
 
@@ -97,14 +99,21 @@ echo "==> Configuring UFW firewall..."
 ufw default deny incoming
 ufw default allow outgoing
 
-# Keep the bootstrap port during the transition, and add the hardened port
-ufw allow "${BOOT_PORT}/tcp"
-ufw allow "${SSH_HARDENED_PORT}/tcp"
+if [ "${SSH_EXPOSE:-public}" = tailscale ]; then
+  # Locked down to the tailnet (airstack lockdown): keep it that way.
+  ufw allow in on tailscale0 to any port "${SSH_HARDENED_PORT}" proto tcp comment 'airstack ssh (tailscale)'
+  ufw --force enable
+  echo "  UFW active: SSH port ${SSH_HARDENED_PORT} allowed on tailscale0 only (host.ssh.expose: tailscale)"
+else
+  # Keep the bootstrap port during the transition, and add the hardened port
+  ufw allow "${BOOT_PORT}/tcp"
+  ufw allow "${SSH_HARDENED_PORT}/tcp"
 
-# Enable (--force skips interactive prompt)
-ufw --force enable
+  # Enable (--force skips interactive prompt)
+  ufw --force enable
 
-echo "  UFW active: ports ${BOOT_PORT} and ${SSH_HARDENED_PORT} allowed"
+  echo "  UFW active: ports ${BOOT_PORT} and ${SSH_HARDENED_PORT} allowed"
+fi
 
 # ── 2. SSH Hardening ────────────────────────────────────────────────────────
 

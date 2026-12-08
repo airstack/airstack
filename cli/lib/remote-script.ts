@@ -197,6 +197,8 @@ export async function testSSHConnection(ssh: SSHConfig, timeoutSec = 5): Promise
   const proc = Bun.spawn([
     'ssh',
     ...sshArgs(ssh),
+    // Always a NEW connection: a shared master (ControlMaster in ~/.ssh/config) would hide a blocked port.
+    '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
     '-o', `ConnectTimeout=${timeoutSec}`,
     userHost(ssh),
     'echo ok',

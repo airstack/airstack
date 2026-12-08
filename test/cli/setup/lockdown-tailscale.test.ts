@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  lockdownTailscale, parseTailscaleStatus, addressMatches, publicRules, hasTailnetRule, RESCUE_UNIT,
+  lockdownTailscale, parseTailscaleStatus, addressMatches, publicRules, hasTailnetRule, rescueUnits, RESCUE_UNIT,
 } from '../../../cli/setup/lockdown-tailscale'
+import { sshPortToKeep, withoutSsh } from '../../../cli/plugins/tailscale/index'
 import { SetupFailed, type SetupContext } from '../../../cli/setup/context'
 import type { HostConfig } from '../../../cli/types'
 
@@ -12,8 +13,8 @@ const status = (o: Record<string, unknown> = {}) => JSON.stringify({
 })
 
 /** A fake box: UFW rules, the rescue timer, and every command in order. */
-function fakeBox(opts: { status?: string; ufwActive?: boolean; divert?: boolean; denyTailnetRule?: boolean } = {}) {
-  const st = { public: new Set(['222', '22']), tailnet: false, timer: false, log: [] as string[] }
+function fakeBox(opts: { status?: string; ufwActive?: boolean; divert?: boolean; denyTailnetRule?: boolean; timerWontStart?: boolean } = {}) {
+  const st = { public: new Set(['222', '22']), tailnet: false, timer: false, units: [] as string[], log: [] as string[] }
   const ufw = () => [
     `Status: ${opts.ufwActive === false ? 'inactive' : 'active'}`, '', 'To                         Action      From', '--                         ------      ----',
     ...[...st.public].flatMap((p) => [`${p}/tcp                    ALLOW       Anywhere`, `${p}/tcp (v6)               ALLOW       Anywhere (v6)`]),
@@ -30,9 +31,10 @@ function fakeBox(opts: { status?: string; ufwActive?: boolean; divert?: boolean;
       if (opts.denyTailnetRule) return { stdout: '', stderr: 'ERROR: bad rule', exitCode: 1 }
       st.tailnet = true; return ok()
     }
-    if (cmd.includes('systemd-run --unit=')) { st.timer = true; return ok() }
-    if (cmd === `sudo systemctl stop ${RESCUE_UNIT}.timer` || cmd.startsWith(`sudo systemctl stop ${RESCUE_UNIT}.timer `)) { st.timer = false; return ok() }
-    if (cmd.startsWith('systemctl is-active')) return ok(st.timer ? 'active\n' : 'inactive\n')
+    if (cmd.includes('sudo tee /etc/systemd/system/')) { st.units.push(cmd); return ok() }
+    if (cmd.includes(`enable --now ${RESCUE_UNIT}.timer`)) { st.timer = !opts.timerWontStart; return ok() }
+    if (cmd.includes(`disable --now ${RESCUE_UNIT}.timer`)) { st.timer = false; return ok() }
+    if (cmd.startsWith('systemctl is-active')) return ok(st.timer ? 'active\nenabled\n' : 'inactive\ndisabled\n')
     const del = cmd.match(/ufw delete allow (\d+)\/tcp/)
     if (del) { st.public.delete(del[1]); return ok() }
     const allow = cmd.match(/^sudo ufw allow (\d+)\/tcp$/)
@@ -71,9 +73,10 @@ describe('lockdown over tailscale', () => {
     expect(box.st.timer).toBe(false)
     expect(deps.calls).toEqual([TS_IP, TS_IP])
     const i = (re: RegExp) => box.st.log.findIndex((c) => re.test(c))
-    expect(i(/allow in on tailscale0/)).toBeLessThan(i(/systemd-run --unit=/))
-    expect(i(/systemd-run --unit=/)).toBeLessThan(i(/ufw delete allow 222/))
-    expect(i(/ufw delete allow 222/)).toBeLessThan(i(new RegExp(`^sudo systemctl stop ${RESCUE_UNIT}.timer$`)))
+    expect(i(/allow in on tailscale0/)).toBeLessThan(i(/enable --now/))
+    expect(i(/enable --now/)).toBeLessThan(i(/ufw delete allow 222/))
+    expect(box.st.log.slice(i(/ufw delete allow 222/)).some((c) => c.includes(`disable --now ${RESCUE_UNIT}.timer`))).toBe(true)
+    expect(box.st.units).toHaveLength(2)
   })
 
   it('leaves the rescue timer running when the new connection fails after the change', async () => {
@@ -96,7 +99,7 @@ describe('lockdown over tailscale', () => {
     if (host.sshTailscaleHost) ctx.ssh.host = host.sshTailscaleHost
     await expect(lockdownTailscale(ctx, { testSSH: async () => true, log: (l) => lines.push(l) })).rejects.toThrow(SetupFailed)
     expect(lines.join('\n')).toMatch(msg)
-    expect(box.st.log.some((c) => /ufw (allow|delete)|systemd-run --unit/.test(c))).toBe(false)
+    expect(box.st.log.some((c) => /ufw (allow|delete)|enable --now|sudo tee/.test(c))).toBe(false)
   })
 
   it('changes nothing when SSH over the tailnet does not work now', async () => {
@@ -112,6 +115,21 @@ describe('lockdown over tailscale', () => {
     expect(box.st.timer).toBe(false)
   })
 
+  it('closes nothing when the rescue timer does not start', async () => {
+    const box = fakeBox({ timerWontStart: true })
+    await expect(lockdownTailscale(ctxFor(box), sshAnswers(true, true))).rejects.toThrow(/rescue timer did not start/)
+    expect(box.st.public.has('222')).toBe(true)
+  })
+
+  it('tests the hardened port even when this run connected on another port', async () => {
+    const box = fakeBox()
+    const ctx = ctxFor(box)
+    ctx.ssh.port = 22
+    const ports: number[] = []
+    await lockdownTailscale(ctx, { testSSH: async (s) => { ports.push(s.port); return true }, log: () => {} })
+    expect(ports).toEqual([222, 222])
+  })
+
   it('refuses when airstack does not dial the tailnet address', async () => {
     const box = fakeBox()
     const ctx = ctxFor(box)
@@ -124,7 +142,7 @@ describe('lockdown over tailscale', () => {
     await lockdownTailscale(ctxFor(box), sshAnswers(true, true))
     const before = box.st.log.length
     await lockdownTailscale(ctxFor(box), sshAnswers(true))
-    expect(box.st.log.slice(before).some((c) => /systemd-run --unit|ufw delete|allow in on/.test(c))).toBe(false)
+    expect(box.st.log.slice(before).some((c) => /enable --now|ufw delete|allow in on/.test(c))).toBe(false)
   })
 
   it('--undo reopens the public port and keeps the tailscale0 rule', async () => {
@@ -133,6 +151,26 @@ describe('lockdown over tailscale', () => {
     await lockdownTailscale(ctxFor(box, {}, { undo: true }), sshAnswers())
     expect(box.st.public.has('222')).toBe(true)
     expect(box.st.tailnet).toBe(true)
+  })
+})
+
+describe('rescue units', () => {
+  it('survive a reboot: installed unit files, fire after the delay and 2 min after boot, then disable themselves', () => {
+    const u = rescueUnits(222)
+    expect(u.timer).toMatch(/OnActiveSec=10min/)
+    expect(u.timer).toMatch(/OnBootSec=2min/)
+    expect(u.timer).toMatch(/WantedBy=timers.target/)
+    expect(u.service).toMatch(/ufw allow 222\/tcp/)
+    expect(u.service).toMatch(new RegExp(`systemctl disable ${RESCUE_UNIT}.timer`))
+  })
+})
+
+describe('tailscale plugin and the SSH port', () => {
+  it('leaves the SSH port to lockdown only with expose: tailscale', () => {
+    const rules = [{ port: 222, proto: 'tcp' as const }, { port: 8317, proto: 'tcp' as const }, { port: 222, proto: 'udp' as const }]
+    expect(sshPortToKeep({ sshExpose: 'public', sshHardenedPort: 222 })).toBeUndefined()
+    expect(withoutSsh(rules, sshPortToKeep({ sshExpose: 'tailscale', sshHardenedPort: 222 }))).toEqual(rules.slice(1))
+    expect(withoutSsh(rules, undefined)).toEqual(rules)
   })
 })
 

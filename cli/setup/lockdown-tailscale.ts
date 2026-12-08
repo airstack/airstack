@@ -3,9 +3,10 @@
 //   1. refuses to start unless there is a way back in (a verified console login) and the tailnet path
 //      can stay up (tailscale running, node key does not expire), and SSH over the tailnet works now;
 //   2. allows SSH on tailscale0 BEFORE it removes the public rule;
-//   3. starts a rescue timer on the box that reopens the public port in RESCUE_MIN minutes;
+//   3. installs a rescue timer on the box (unit files in /etc/systemd/system, so it survives a reboot)
+//      that reopens the public port in RESCUE_MIN minutes, or 2 minutes after a boot;
 //   4. removes the public rule, opens a NEW SSH connection over the tailnet, and only then stops the timer.
-// If the new connection fails, the timer reopens the public port by itself.
+// If the new connection fails, the timer reopens the public port by itself, also after a reboot.
 // Every remote command goes over the tailnet (ctx.remote dials host.ssh.tailscaleHost), so closing the
 // public port never cuts airstack's own connection.
 
@@ -15,6 +16,27 @@ import { fail, type SetupContext } from './context.js'
 
 export const RESCUE_UNIT = 'airstack-ssh-rescue'
 export const RESCUE_MIN = 10
+const UNIT_DIR = '/etc/systemd/system'
+
+/** The rescue service + timer. The service reopens the port, logs it, and disables its own timer. */
+export function rescueUnits(port: number): { service: string; timer: string } {
+  return {
+    service: [
+      '[Unit]', `Description=airstack: reopen public SSH port ${port} (rescue after a tailscale lockdown)`, '',
+      '[Service]', 'Type=oneshot',
+      `ExecStart=/bin/sh -c 'ufw allow ${port}/tcp; logger -t airstack "rescue timer: reopened public SSH port ${port}"; systemctl disable ${RESCUE_UNIT}.timer'`, '',
+    ].join('\n'),
+    timer: [
+      '[Unit]', `Description=airstack: rescue timer for public SSH port ${port}`, '',
+      '[Timer]', `OnActiveSec=${RESCUE_MIN}min`, 'OnBootSec=2min', '',
+      '[Install]', 'WantedBy=timers.target', '',
+    ].join('\n'),
+  }
+}
+
+/** Stop, disable and remove the rescue units. Safe when they do not exist. */
+const REMOVE_RESCUE = `sudo systemctl disable --now ${RESCUE_UNIT}.timer >/dev/null 2>&1; sudo systemctl stop ${RESCUE_UNIT}.service >/dev/null 2>&1; ` +
+  `sudo rm -f ${UNIT_DIR}/${RESCUE_UNIT}.timer ${UNIT_DIR}/${RESCUE_UNIT}.service; sudo systemctl daemon-reload; sudo systemctl reset-failed ${RESCUE_UNIT}.timer ${RESCUE_UNIT}.service >/dev/null 2>&1; true`
 const RULE_COMMENT = 'airstack ssh (tailscale)'
 
 export interface TailscaleSelf {
@@ -71,7 +93,8 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
   const port = host.sshHardenedPort || host.sshPort
   const boot = host.sshBootstrapPort ?? 22
   const tsHost = host.sshTailscaleHost ?? ''
-  const tailnetSSH: SSHConfig = { host: tsHost, port: ssh.port, user: ssh.user, keyPath: ssh.keyPath }
+  // The port the rules are about (the hardened port), not the one this run happened to connect on.
+  const tailnetSSH: SSHConfig = { host: tsHost, port, user: ssh.user, keyPath: ssh.keyPath }
 
   log(`\nSSH lockdown over Tailscale${flags.undo ? ' (UNDO: reopen the public port)' : ''}`)
   log(`  Target: ${ssh.user}@${tsHost}:${port} (tailnet)`)
@@ -80,7 +103,7 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
 
   if (flags.undo) {
     await mustRun(ctx, `sudo ufw allow ${port}/tcp`, `reopen public port ${port}`)
-    await remote.run(`sudo systemctl stop ${RESCUE_UNIT}.timer 2>/dev/null; true`)
+    await remote.run(REMOVE_RESCUE)
     log(`ok   public SSH port ${port} is open again. The tailscale0 rule stays.`)
     log(`->   To connect over the public address again, set host.ssh.expose: public in the machine file.`)
     return
@@ -128,7 +151,7 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
 
   const already = publicRules(ufw.stdout, port).length === 0 && publicRules(ufw.stdout, boot).length === 0 && hasTailnetRule(ufw.stdout, port)
   if (already) {
-    await remote.run(`sudo systemctl stop ${RESCUE_UNIT}.timer 2>/dev/null; true`)
+    await remote.run(REMOVE_RESCUE)
     log(`ok   already locked down: port ${port} is allowed only on tailscale0`)
     return
   }
@@ -137,10 +160,17 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
   await mustRun(ctx, `sudo ufw allow in on tailscale0 to any port ${port} proto tcp comment '${RULE_COMMENT}'`, 'allow SSH on tailscale0')
 
   // ── 3. Rescue timer: reopens the public port unless step 5 stops it ─────────
-  await remote.run(`sudo systemctl stop ${RESCUE_UNIT}.timer ${RESCUE_UNIT}.service 2>/dev/null; sudo systemctl reset-failed ${RESCUE_UNIT}.timer ${RESCUE_UNIT}.service 2>/dev/null; true`)
-  const reopen = `ufw allow ${port}/tcp; logger -t airstack "rescue timer: reopened public SSH port ${port} after a failed tailscale lockdown"`
-  await mustRun(ctx, `sudo systemd-run --unit=${RESCUE_UNIT} --on-active=${RESCUE_MIN}min /bin/sh -c '${reopen}'`, 'start the rescue timer')
-  log(`  ok   rescue timer: reopens public port ${port} in ${RESCUE_MIN} min unless lockdown finishes`)
+  await remote.run(REMOVE_RESCUE)
+  const units = rescueUnits(port)
+  await mustRun(ctx, `sudo tee ${UNIT_DIR}/${RESCUE_UNIT}.service >/dev/null`, 'write the rescue service', units.service)
+  await mustRun(ctx, `sudo tee ${UNIT_DIR}/${RESCUE_UNIT}.timer >/dev/null`, 'write the rescue timer', units.timer)
+  await mustRun(ctx, `sudo systemctl daemon-reload && sudo systemctl enable --now ${RESCUE_UNIT}.timer`, 'start the rescue timer')
+  const armed = await remote.run(`systemctl is-active ${RESCUE_UNIT}.timer; systemctl is-enabled ${RESCUE_UNIT}.timer; true`)
+  if (armed.stdout.split('\n').map((s) => s.trim()).filter(Boolean).join(' ') !== 'active enabled') {
+    await remote.run(REMOVE_RESCUE)
+    fail(`the rescue timer did not start (${armed.stdout.trim().replace(/\n/g, ' ')}). Nothing closed: public port ${port} stays open.`)
+  }
+  log(`  ok   rescue timer: reopens public port ${port} in ${RESCUE_MIN} min (or 2 min after a reboot) unless lockdown finishes`)
 
   // ── 4. Remove the public rules ──────────────────────────────────────────────
   log(`Closing public SSH port ${port}...`)
@@ -154,15 +184,15 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
   if (!(await deps.testSSH(tailnetSSH, 20))) {
     fail(`a new SSH connection over the tailnet fails after the change. The rescue timer reopens public port ${port} in ${RESCUE_MIN} min. Do not stop it. Then check tailscale on the machine.`)
   }
-  await mustRun(ctx, `sudo systemctl stop ${RESCUE_UNIT}.timer`, 'stop the rescue timer')
-  const active = await remote.run(`systemctl is-active ${RESCUE_UNIT}.timer 2>/dev/null; true`)
-  if (active.stdout.trim() === 'active') fail(`the rescue timer is still active. Stop it: sudo systemctl stop ${RESCUE_UNIT}.timer`)
+  await remote.run(REMOVE_RESCUE)
+  const gone = await remote.run(`systemctl is-active ${RESCUE_UNIT}.timer; systemctl is-enabled ${RESCUE_UNIT}.timer; true`)
+  if (/^(active|enabled)$/m.test(gone.stdout)) fail(`the rescue timer is still on. It reopens public port ${port}. Remove it: sudo systemctl disable --now ${RESCUE_UNIT}.timer`)
 
   log(`\nok   lockdown complete. SSH port ${port} is allowed only on tailscale0.`)
   log(`->   Recovery if the tailnet fails: log in at the provider console as the console user, then run: sudo ufw allow ${port}/tcp`)
 }
 
-async function mustRun(ctx: SetupContext, cmd: string, what: string): Promise<void> {
-  const r = await ctx.remote.run(cmd)
+async function mustRun(ctx: SetupContext, cmd: string, what: string, stdin?: string): Promise<void> {
+  const r = await ctx.remote.run(cmd, stdin === undefined ? undefined : { stdin })
   if (r.exitCode !== 0) fail(`cannot ${what}: ${r.stderr.trim() || r.stdout.trim() || `exit ${r.exitCode}`}`)
 }

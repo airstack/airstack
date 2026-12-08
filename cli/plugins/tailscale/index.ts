@@ -146,7 +146,24 @@ export function planRules(desired: PortRule[], current: PortRule[]): { add: Port
 const ufwSpec = (r: PortRule) => `in on ${IFACE} to any port ${r.port} proto ${r.proto}`
 
 /** Reconcile UFW tailnet rules on the VPS. Returns false if tailscale isn't set up. */
-async function applyRules(remote: RemoteExecutor, desired: PortRule[], log: DeployLogger): Promise<boolean> {
+/**
+ * With host.ssh.expose: tailscale, lockdown owns the SSH rule on tailscale0. The plugin must never add,
+ * re-comment or delete it: deleting it would lock out the box. Returns the SSH port to leave alone.
+ */
+export function sshPortToKeep(host: { sshExpose?: string; sshHardenedPort?: number; sshPort?: number }): number | undefined {
+  return host.sshExpose === 'tailscale' ? (host.sshHardenedPort || host.sshPort) : undefined
+}
+
+/** Drop the SSH port (tcp) from a rule list. */
+export function withoutSsh(rules: PortRule[], sshPort: number | undefined): PortRule[] {
+  return sshPort === undefined ? rules : rules.filter((r) => !(r.proto === 'tcp' && r.port === sshPort))
+}
+
+async function applyRules(remote: RemoteExecutor, wanted: PortRule[], log: DeployLogger, sshPort?: number): Promise<boolean> {
+  const desired = withoutSsh(wanted, sshPort)
+  if (desired.length !== wanted.length) {
+    log.warn(`[tailscale] plugins.tailscale.ports lists the SSH port ${sshPort}. Lockdown (host.ssh.expose: tailscale) owns that rule, so the plugin leaves it alone. Remove ${sshPort} from ports.`)
+  }
   const iface = await remote.run(`ip link show ${IFACE} >/dev/null 2>&1 && echo ok`)
   if (iface.stdout.trim() !== 'ok') {
     log.warn(`[tailscale] ${IFACE} not found. Install Tailscale first: airstack deploy <machine> --install --step tailscale`)
@@ -162,7 +179,7 @@ async function applyRules(remote: RemoteExecutor, desired: PortRule[], log: Depl
 
   const status = await remote.run('sudo ufw status')
   if (status.exitCode !== 0) throw new Error(`ufw status failed: ${status.stderr.trim()}`)
-  const { add, remove } = planRules(desired, parseManagedRules(status.stdout))
+  const { add, remove } = planRules(desired, withoutSsh(parseManagedRules(status.stdout), sshPort))
 
   for (const r of remove) {
     const res = await remote.run(`sudo ufw delete allow ${ufwSpec(r)}`)
@@ -220,7 +237,7 @@ async function postDeployHook(ctx: DeployContext, raw: unknown): Promise<void> {
   try {
     const desired = parsePorts(cfg.ports)
     const serve = parseServe(cfg.serve)
-    const ok = await applyRules(ctx.remote, desired, ctx.log)
+    const ok = await applyRules(ctx.remote, desired, ctx.log, sshPortToKeep(ctx.config.host))
     if (ok) await applyServe(ctx.remote, serve, desired, ctx.log)
     ctx.report.data.tailscale = {
       ports: desired.map(ruleKey),
@@ -252,7 +269,7 @@ async function tailscaleCommand(args: string[], ctx: PluginCommandContext): Prom
     case 'apply': {
       const ports = parsePorts(cfg.ports)
       const serve = parseServe(cfg.serve)
-      const ok = await applyRules(ctx.remote!, ports, ctx.log)
+      const ok = await applyRules(ctx.remote!, ports, ctx.log, sshPortToKeep(ctx.config.host))
       if (!ok) process.exit(1)
       await applyServe(ctx.remote!, serve, ports, ctx.log)
       break

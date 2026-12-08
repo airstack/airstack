@@ -86,6 +86,7 @@ export async function runInstall(
     const c = await pickConnection(m, unit.config)
     if (!c) {
       out.fail(`${name}: no SSH connection works (tried ${s.user}@:${s.port}, ${s.user}@:${s.bootstrapPort}, ${s.bootstrapUser}@:${s.bootstrapPort})`)
+      if (s.expose === 'tailscale') out.next(`host.ssh.expose is tailscale, so airstack dials ${s.tailscaleHost}. A fresh box is not on the tailnet yet: install with expose: public first (docs/cli/deploy.md, Lockdown over Tailscale)`)
     }
     return c
   }
