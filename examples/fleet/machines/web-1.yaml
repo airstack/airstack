@@ -52,6 +52,13 @@ plugins:
         env:
           TELEGRAM_BOT_TOKEN: ${HOSTALERT_TELEGRAM_BOT_TOKEN}
           TELEGRAM_CHAT_ID: ${HOSTALERT_TELEGRAM_CHAT_ID}
+      # Watchdog: alerts when host_alerter or the daily report stops (docs/TELEGRAM.md).
+      # It does not use crons/.env, so a bad crons/.env cannot stop it.
+      host_watchdog:
+        schedule: "*/30 * * * *"
+        env:
+          TELEGRAM_BOT_TOKEN: ${HOSTALERT_TELEGRAM_BOT_TOKEN}
+          TELEGRAM_CHAT_ID: ${HOSTALERT_TELEGRAM_CHAT_ID}
       host_cleanup:
         schedule: "4:00 AM"
 

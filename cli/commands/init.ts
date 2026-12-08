@@ -108,6 +108,11 @@ plugins:
       #   env:
       #     TELEGRAM_BOT_TOKEN: \${HOSTALERT_TELEGRAM_BOT_TOKEN}
       #     TELEGRAM_CHAT_ID: \${HOSTALERT_TELEGRAM_CHAT_ID}
+      # host_watchdog:               # alerts when host_alerter stops (docs/TELEGRAM.md)
+      #   schedule: "*/30 * * * *"
+      #   env:
+      #     TELEGRAM_BOT_TOKEN: \${HOSTALERT_TELEGRAM_BOT_TOKEN}
+      #     TELEGRAM_CHAT_ID: \${HOSTALERT_TELEGRAM_CHAT_ID}
   # airstack/cloudflare:
   #   image: cloudflare/cloudflared:<version>   # required: airstack pins no image versions
   #   tunnelToken: \${CLOUDFLARE_TUNNEL_TOKEN}

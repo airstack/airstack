@@ -61,6 +61,42 @@ never to `/etc/cron.d`.
 `reportTitle` helps when several machines report to one chat: give each machine its own emoji and
 label. It goes to every `host_` cron; a cron that sets `REPORT_TITLE` in its own `env:` keeps that.
 
+## Watchdog
+
+The alerter cannot report its own failure. A bad `crons/.env` stops it, and then no alert comes.
+`host_watchdog` is a second, small cron that watches the alerter. Add it like the other host crons:
+
+```yaml
+      host_watchdog:
+        schedule: "*/30 * * * *"
+        env:
+          TELEGRAM_BOT_TOKEN: ${HOSTALERT_TELEGRAM_BOT_TOKEN}
+          TELEGRAM_CHAT_ID: ${HOSTALERT_TELEGRAM_CHAT_ID}
+```
+
+- It does not read `crons/.env`, and it does not use the alerter's scripts. It reads only its own
+  env file.
+- It alerts when `health.json` is older than 45 minutes (the 15-minute alerter did not run).
+- It alerts when the last daily report that Telegram accepted is older than 26 hours. The report
+  writes `<state dir>/host-health/report-sent-ok` after Telegram answers ok.
+- It sends one message per problem and one recovery message.
+- The message names the file, its age, and the alerter log to read next.
+- Env knobs: `WATCHDOG_HEALTH_MAX_MIN` (45) and `WATCHDOG_REPORT_MAX_HOURS` (26). `0` turns a check off.
+  Set `WATCHDOG_REPORT_MAX_HOURS: 0` when the machine has no `host_alerter_report` cron.
+
+### Outside heartbeat (optional)
+
+A watchdog on the machine cannot report when the machine or cron is down. For that, use an outside
+service (healthchecks.io style). Set its ping URL:
+
+```yaml
+  airstack/cron:
+    heartbeatUrl: ${HOST_HEARTBEAT_URL}   # optional; needs the host_watchdog cron
+```
+
+The watchdog sends a GET to this URL on each run. The service alerts when the pings stop. There is
+no heartbeat unless you set the URL.
+
 ## How alerts work
 
 `host_alerter` runs every 15 minutes and checks disk, memory, load, Docker and container health.

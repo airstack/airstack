@@ -482,6 +482,8 @@ if $REPORT_MODE; then
   response=$(curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
     -d "chat_id=${TELEGRAM_CHAT_ID}" -d "parse_mode=HTML" --data-urlencode "text=${report}")
   if echo "$response" | grep -q '"ok":true'; then
+    # host_watchdog.sh reads this file's time: no recent file means no daily report arrived.
+    mkdir -p "${STATE_DIR}/host-health" && date -Iseconds > "${STATE_DIR}/host-health/report-sent-ok" || true
     exit 0
   else
     echo "Telegram send failed: $response" >&2

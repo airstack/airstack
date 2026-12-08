@@ -78,7 +78,7 @@ line per machine at the end.
 | dry-run | Validate the compose file on the machine. `--dry-run` stops here. |
 | start | `docker compose up -d` as the unit's run user. |
 | healthcheck | Plugin health checks. |
-| post-deploy | Plugin checks, for example the Cloudflare Access guard. |
+| post-deploy | Plugin checks, for example the Cloudflare Access guard. The cron plugin loads `crons/.env` and `crons/env.d/*.env` the way cron does: a file that does not load is a `fail` that names the file and line. |
 | validate | Plugin validation. |
 
 `--stage` stops after the stage phase.
