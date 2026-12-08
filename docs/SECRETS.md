@@ -107,8 +107,10 @@ agent reading the folder) would carry both. airstack refuses a key file inside t
 ### Read one value
 
 `airstack secrets get <machine|_fleet> <NAME>` prints only the value and a newline on stdout.
-Messages go to stderr. So `airstack secrets get web-1 TOKEN | pbcopy` works. A plaintext value
-prints as is. The command never writes a file.
+Messages go to stderr. For a machine, it looks in the machine file first, then in `_fleet.jsonc`
+(the same lookup as deploy). A plaintext value prints as is. The command never writes a file.
+To copy a password, use `--copy`: a pipe to `pbcopy` also copies the newline, and a console may
+take that as Enter.
 
 - Exit 2 with one `fail` line when the file or the name does not exist, or when the fleet cannot
   unlock.

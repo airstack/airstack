@@ -100,7 +100,23 @@ describe('secrets get', () => {
     expect(r).toEqual({ code: 2, stdout: '', stderr: 'fail .airstack/secrets/web-1.jsonc not found' })
     writeRaw(root, 'web-1', 'OTHER', 'x')
     r = await run(['web-1', 'TOKEN'])
-    expect(r).toEqual({ code: 2, stdout: '', stderr: 'fail no TOKEN in .airstack/secrets/web-1.jsonc' })
+    expect(r).toEqual({ code: 2, stdout: '', stderr: 'fail no TOKEN in .airstack/secrets/web-1.jsonc or .airstack/secrets/_fleet.jsonc' })
+  })
+
+  it('a machine falls back to _fleet like deploy; the machine file wins', async () => {
+    writeRaw(root, '_fleet', 'SHARED', 'fleet-value')
+    expect((await run(['web-1', 'SHARED'])).stdout).toBe('fleet-value\n')
+    writeRaw(root, 'web-1', 'SHARED', 'machine-value')
+    expect((await run(['web-1', 'SHARED'])).stdout).toBe('machine-value\n')
+  })
+
+  it('multi-line value and trailing newline: printed exactly, plus one newline', async () => {
+    writeRaw(root, 'web-1', 'PEM', 'line1\nline2\n')
+    expect((await run(['web-1', 'PEM'])).stdout).toBe('line1\nline2\n\n')
+  })
+
+  it('path-like machine names are usage errors', async () => {
+    for (const m of ['../x', '/etc/passwd', 'a/b']) expect((await run([m, 'T'])).code, m).toBe(3)
   })
 
   it('usage errors and an unknown machine: exit 3', async () => {
