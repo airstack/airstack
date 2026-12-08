@@ -115,6 +115,8 @@ Run a normal `airstack deploy` next to deploy the units.
 machine file describes the **finished** machine:
 
 - `host.ssh.user` and `host.ssh.port` (default `222`): how you connect after setup.
+- `host.swap`: the swap file `harden` creates when the box has no swap (`8G`, `512M` or `none`).
+  With `none`, `verify` warns that no swap is active.
 - `host.ssh.bootstrapUser` (default `root`) and `host.ssh.bootstrapPort` (default `22`): how a
   fresh box answers.
 

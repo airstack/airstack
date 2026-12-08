@@ -35,6 +35,10 @@ if [ -z "${SSH_HARDENED_PORT:-}" ]; then
   echo "ERROR: SSH_HARDENED_PORT is required" >&2
   exit 1
 fi
+if [ -n "$SWAP_SIZE" ] && [ "$SWAP_SIZE" != "none" ] && ! printf '%s' "$SWAP_SIZE" | grep -Eq '^[1-9][0-9]*[MG]$'; then
+  echo "ERROR: SWAP_SIZE '${SWAP_SIZE}' is not a size such as 8G or 512M, or none" >&2
+  exit 1
+fi
 
 # ── Phase 2: Finalize ───────────────────────────────────────────────────────
 
@@ -192,11 +196,6 @@ echo "  SSH listening on ports ${BOOT_PORT} and ${SSH_HARDENED_PORT}"
 CURRENT_STEP="swap configuration (${SWAP_SIZE:-not set})"
 echo "==> Configuring swap (${SWAP_SIZE:-host.swap not set})..."
 
-if [ -n "$SWAP_SIZE" ] && [ "$SWAP_SIZE" != "none" ] && ! printf '%s' "$SWAP_SIZE" | grep -Eq '^[1-9][0-9]*[MG]$'; then
-  echo "ERROR: SWAP_SIZE '${SWAP_SIZE}' is not a size such as 8G or 512M, or none" >&2
-  exit 1
-fi
-
 if swapon --show --noheadings | grep -q .; then
   # Any active swap (our /swapfile, zram, a swap partition) is enough.
   # It is never resized: change it by hand.
@@ -226,7 +225,7 @@ echo 'vm.swappiness=10' > /etc/sysctl.d/99-swap.conf
 
 if swapon --show --noheadings | grep -q .; then
   echo "  Swap: $(swapon --show --noheadings | awk '{print $1 " " $3}' | paste -sd, -)"
-elif [ "$SWAP_SIZE" != "none" ]; then
+elif [ -n "$SWAP_SIZE" ] && [ "$SWAP_SIZE" != "none" ]; then
   echo "  WARNING: no swap active" >&2
 fi
 

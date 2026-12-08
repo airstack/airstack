@@ -113,6 +113,8 @@ describe('machine loading', () => {
     expect(swapIssues('')).toEqual([expect.objectContaining({ level: 'warn', message: expect.stringMatching(/creates no swap file/) })])
     expect(swapIssues(', swap: 8gb')).toEqual([expect.objectContaining({ level: 'fail' })])
     expect(swapIssues(', swap: 0G')).toEqual([expect.objectContaining({ level: 'fail' })])
+    expect(swapIssues(', swap: false')).toEqual([expect.objectContaining({ level: 'fail', message: expect.stringMatching(/not false/) })])
+    expect(swapIssues(', swap: 8')).toEqual([expect.objectContaining({ level: 'fail' })])
     expect(swapIssues(', swap: 8G')).toEqual([])
     expect(swapIssues(', swap: 512M')).toEqual([])
     expect(swapIssues(', swap: none')).toEqual([])
