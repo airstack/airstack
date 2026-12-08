@@ -42,6 +42,11 @@ host:
   ssh:
     user: adminroot
     password: locked             # locked | keep; missing = not managed
+    authorizedKeys:              # SSH keys for dev users (see below); missing = not managed
+      deployuser:
+        - key: ssh-ed25519 AAAA... devops1
+          from: [100.64.0.10]    # the source address (sshd from=); missing = warn
+          options: [restrict]    # optional: restrict, no-port-forwarding, no-agent-forwarding, no-X11-forwarding, no-pty, no-user-rc
   console:                       # the provider console (KVM) login
     user: kvmroot
     passwordSecret: KVMROOT_PASSWORD   # generated on the first apply, kept in .airstack/secrets
@@ -71,6 +76,23 @@ is `none`, `group` (in the docker group) or `systemd` (a unit adds `Supplementar
 `sudo` is `none`, `all`, or a list of command paths. For an account with an airstack role
 (e.g. a dev user), list only the extra rights.
 
+### SSH keys for other users
+
+`host.ssh.authorizedKeys` lets another machine (or a person) log in as a **dev user**. Use it, for
+example, to let a dev box reach this machine. Never give another machine the SSH admin: that is root.
+
+- Only users in `host.users.dev` may have keys. `fleet check` fails for the SSH admin, the sudo user,
+  the stack owner and the console user.
+- Set `from` to the source address, for example its tailnet IP. Then a copied key does not work from
+  any other address. It does not help when the source machine itself is taken over: give the user
+  only the access it needs.
+- The keys go to `/etc/airstack/ssh-keys/<user>` (owned by root). sshd reads **only** that file for
+  these users (`/etc/ssh/sshd_config.d/20-airstack-keys.conf`), so the user cannot add a key. The
+  same file adds the users to `AllowUsers`.
+- Missing `authorizedKeys`: airstack changes no keys. `authorizedKeys: {}`: airstack removes the
+  keys and the sshd file it wrote.
+- `--install` and `airstack fleet access <machine> --apply` write the keys. A plain deploy does not.
+
 ## airstack fleet access
 
 ```
@@ -89,10 +111,13 @@ What `--apply` does, in this order:
    command line), denies it SSH, writes its sudo rule, limits it to `loginFrom`, turns on
    `pam_access` for console logins.
 4. `su: wheel`: adds `pam_wheel.so group=sudo` to `/etc/pam.d/su`.
+   `ssh.authorizedKeys`: writes `/etc/airstack/ssh-keys/<user>` and
+   `/etc/ssh/sshd_config.d/20-airstack-keys.conf` (both are in the backup too).
 5. `ssh.password: locked`: locks the SSH admin's password, **only** when another console login is
    proven: a managed console with `verified` set, or a `managed: false` console that is another
    user. Otherwise it skips this step and says why.
-6. Checks `visudo -c` and `sshd -t`. On an error it restores the backup at once.
+6. Checks `visudo -c` and `sshd -t`, and with `sshd -T` that the SSH admin may still log in and
+   that each key user reads only its root-owned file. On an error it restores the backup at once.
 7. Reloads sshd. Then the controller opens a **new** SSH connection that must log in and run
    `sudo -n true`. Only then it stops the rollback timer. If that fails, the machine restores
    the old files by itself.

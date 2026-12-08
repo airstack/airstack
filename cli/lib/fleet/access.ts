@@ -16,6 +16,7 @@
 
 import { isPlainObject, type Plain } from '../merge.js'
 import type { Issue } from './types.js'
+import { parseSshKeys, type SshKeys } from './ssh-keys.js'
 
 export type ConsoleSudo = 'password' | 'nopasswd' | 'none'
 
@@ -47,6 +48,8 @@ export interface AccessConfig {
   su?: 'wheel' | 'off'
   sshPassword?: 'locked' | 'keep'
   accounts: Record<string, AccountDecl>
+  /** host.ssh.authorizedKeys (undefined = airstack changes no keys): see ssh-keys.ts. */
+  sshKeys?: SshKeys
 }
 
 const USER_RE = /^[a-z_][a-z0-9_-]{0,31}$/
@@ -62,6 +65,7 @@ export function parseAccess(h: Plain, add: Add): AccessConfig {
     su: parseEnum(h.su, 'host.su', ['wheel', 'off'], add),
     sshPassword: parseEnum(ssh.password, 'host.ssh.password', ['locked', 'keep'], add),
     accounts: parseAccounts(h.accounts, add),
+    sshKeys: parseSshKeys(ssh.authorizedKeys, add),
   }
 }
 

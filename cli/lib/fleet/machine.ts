@@ -8,6 +8,7 @@ import { parseYamlWithRefs, resolveRefs } from '../vars.js'
 import type { Fleet, HostConfig, Issue, Machine, StackInstance } from './types.js'
 import { REQUIRED_HOST_KEYS, SSH_EXPOSE, SWAP_RE, normalizeHost } from './host.js'
 import { accessIssues, parseAccess } from './access.js'
+import { checkSshKeyUsers } from './ssh-keys.js'
 import { resolvePluginRef, resolveStackRef } from './refs.js'
 import { loadSecrets } from './secrets.js'
 import { NAME_RE, errMsg, rel } from './util.js'
@@ -95,6 +96,7 @@ export function loadMachine(fleet: Fleet, name: string): Machine {
   const acc = accessIssues(mFile)
   host.access = parseAccess((m.host ?? {}) as Plain, acc.add)
   checkAccessUsers(host, acc.add)
+  checkSshKeyUsers(host.access.sshKeys, { ssh: host.ssh, users: host.users, console: host.access.console }, acc.add)
   issues.push(...acc.issues)
   // No code defaults for settings that change a machine (issue #13): the template writes them.
   const rawHost = (m.host ?? {}) as Plain

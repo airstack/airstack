@@ -18,6 +18,8 @@
 #   SSH_USER                  the SSH admin
 #   LOCK_SSH_PASSWORD=true|false
 #   ROLLBACK_SECONDS          default 300
+#   SSH_KEYS_MANAGED=true|false  true = airstack owns the SSH keys of the users in SSH_KEYS
+#   SSH_KEYS                  one "user authorized_keys-line" per line (host.ssh.authorizedKeys; public keys)
 # Input (stdin, first line): the console password (managed console only). Never in argv or env.
 #
 # Output: lines "ok <text>", "-> <text>", "warn <text>", "fail <text>"; the last line is
@@ -37,13 +39,18 @@ SU_MODE="${SU_MODE:-}"
 SSH_USER="${SSH_USER:?SSH_USER not set}"
 LOCK_SSH_PASSWORD="${LOCK_SSH_PASSWORD:-false}"
 ROLLBACK_SECONDS="${ROLLBACK_SECONDS:-300}"
+SSH_KEYS_MANAGED="${SSH_KEYS_MANAGED:-false}"
+SSH_KEYS="${SSH_KEYS:-}"
 
 SUDOERS_FILE=/etc/sudoers.d/airstack-console
 SSHD_FILE=/etc/ssh/sshd_config.d/10-airstack-console.conf
 ACCESS_CONF=/etc/security/access.conf
 PAM_LOGIN=/etc/pam.d/login
 PAM_SU=/etc/pam.d/su
-FILES=("$SUDOERS_FILE" "$SSHD_FILE" "$ACCESS_CONF" "$PAM_LOGIN" "$PAM_SU")
+# Keys for other users: root-owned, so the user cannot add a key; sshd reads only this file for them.
+KEYS_DIR=/etc/airstack/ssh-keys
+SSHD_KEYS_FILE=/etc/ssh/sshd_config.d/20-airstack-keys.conf
+FILES=("$SUDOERS_FILE" "$SSHD_FILE" "$SSHD_KEYS_FILE" "$ACCESS_CONF" "$PAM_LOGIN" "$PAM_SU")
 BK_ROOT=/var/lib/airstack/access-backup
 BK="$BK_ROOT/$RUN_ID"
 UNIT="airstack-access-rollback-$RUN_ID"
@@ -74,6 +81,7 @@ if [[ "$PLAN_ONLY" != true ]]; then
   for f in "${FILES[@]}"; do
     if [[ -e "$f" ]]; then cp -a "$f" "$BK/files/$(printf '%s' "$f" | tr / _)"; else printf '%s\n' "$f" >>"$BK/absent"; fi
   done
+  if [[ -d "$KEYS_DIR" ]]; then cp -a "$KEYS_DIR" "$BK/ssh-keys"; fi
   passwd -S "$SSH_USER" 2>/dev/null | awk '{ print $2 }' >"$BK/ssh-user-status"
   cat >"$BK/restore.sh" <<RESTORE
 #!/bin/bash
@@ -82,6 +90,7 @@ for f in ${FILES[*]}; do
   b="$BK/files/\$(printf '%s' "\$f" | tr / _)"
   if [ -e "\$b" ]; then cp -a "\$b" "\$f"; elif grep -qxF "\$f" "$BK/absent"; then rm -f "\$f"; fi
 done
+rm -rf "$KEYS_DIR"; if [ -d "$BK/ssh-keys" ]; then cp -a "$BK/ssh-keys" "$KEYS_DIR"; fi
 if [ "\$(cat "$BK/ssh-user-status")" = P ] && [ "\$(passwd -S "$SSH_USER" | awk '{ print \$2 }')" = L ]; then usermod -U "$SSH_USER"; fi
 systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
 logger -t airstack-access "restored login files from $BK"
@@ -158,6 +167,37 @@ if [[ "$SU_MODE" == wheel ]]; then
 elif [[ "$SU_MODE" == off ]] && grep -q "$SU_TAG" "$PAM_SU"; then change "remove the su limit (pam_wheel)" su_wheel_off
 fi
 
+# ── 3b. SSH keys for other users (host.ssh.authorizedKeys) ───────────────────
+key_users=()
+declare -A key_lines=()
+if [[ "$SSH_KEYS_MANAGED" == true ]]; then
+  while IFS= read -r l; do
+    [[ -n "$l" ]] || continue
+    u="${l%% *}"; line="${l#* }"
+    if [[ -z "${key_lines[$u]+x}" ]]; then key_users+=("$u"); key_lines[$u]=""; fi
+    key_lines[$u]+="$line"$'\n'
+  done <<<"$SSH_KEYS"
+  for u in "${key_users[@]}"; do
+    if ! id "$u" >/dev/null 2>&1; then say "fail user $u does not exist (host.ssh.authorizedKeys)"; [[ "$PLAN_ONLY" == true ]] || abort; exit 1; fi
+  done
+  write_keys() { mkdir -p "$KEYS_DIR" && chmod 755 /etc/airstack "$KEYS_DIR" && printf '%s' "$2" >"$KEYS_DIR/$1.airstack-new" && chmod 644 "$KEYS_DIR/$1.airstack-new" && mv "$KEYS_DIR/$1.airstack-new" "$KEYS_DIR/$1"; }
+  for u in "${key_users[@]}"; do
+    want="# airstack: SSH keys of $u (host.ssh.authorizedKeys). Root-owned: $u cannot add keys."$'\n'"${key_lines[$u]}"
+    if [[ "$(cat "$KEYS_DIR/$u" 2>/dev/null; printf x)" != "${want}x" ]]; then change "write the SSH keys of $u ($KEYS_DIR/$u)" write_keys "$u" "$want"
+    else say "ok SSH keys of $u (unchanged)"; fi
+  done
+  for f in "$KEYS_DIR"/*; do
+    [[ -f "$f" ]] || continue
+    u="${f##*/}"; [[ "$u" == *.airstack-new ]] && continue
+    if [[ -z "${key_lines[$u]+x}" ]]; then change "remove the SSH keys of $u ($KEYS_DIR/$u)" rm -f "$f"; fi
+  done
+  if (( ${#key_users[@]} > 0 )); then
+    want_conf="# airstack: SSH logins for other users (host.ssh.authorizedKeys). AllowUsers lines add up across files."$'\n'"AllowUsers ${key_users[*]}"$'\n'"Match User $(IFS=,; printf '%s' "${key_users[*]}")"$'\n'"    AuthorizedKeysFile $KEYS_DIR/%u"
+    if [[ "$(cat "$SSHD_KEYS_FILE" 2>/dev/null)" != "$want_conf" ]]; then change "allow SSH logins for ${key_users[*]} with their keys only ($SSHD_KEYS_FILE)" write_file "$SSHD_KEYS_FILE" "$want_conf"; fi
+  elif [[ -e "$SSHD_KEYS_FILE" ]]; then change "remove SSH logins for other users ($SSHD_KEYS_FILE)" rm -f "$SSHD_KEYS_FILE"
+  fi
+fi
+
 # ── 4. SSH admin password ────────────────────────────────────────────────────
 if [[ "$LOCK_SSH_PASSWORD" == true ]]; then
   s=$(passwd -S "$SSH_USER" 2>/dev/null | awk '{ print $2 }')
@@ -174,5 +214,13 @@ if [[ "$PLAN_ONLY" == true ]]; then
 fi
 visudo -c -q >/dev/null 2>&1 || { say "fail sudoers check (visudo -c)"; abort; }
 sshd -t 2>/dev/null || { say "fail sshd config check (sshd -t)"; abort; }
+# The effective config must still let the SSH admin in, and give each key user only the root-owned file.
+eff() { sshd -T -C "user=$1,host=localhost,addr=127.0.0.1" 2>/dev/null; }
+allow=$(eff "$SSH_USER" | awk 'tolower($1) == "allowusers" { print $2 }')
+if [[ -n "$allow" ]] && ! grep -qxF "$SSH_USER" <<<"$allow"; then say "fail sshd would refuse $SSH_USER (AllowUsers)"; abort; fi
+for u in "${key_users[@]}"; do
+  ak=$(eff "$u" | awk 'tolower($1) == "authorizedkeysfile" { $1 = ""; sub(/^ /, ""); print }')
+  [[ "$ak" == "$KEYS_DIR/%u" ]] || { say "fail sshd does not read $KEYS_DIR/%u for $u (got: ${ak:-nothing})"; abort; }
+done
 if (( changes > 0 )); then systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || { say "fail cannot reload sshd"; abort; }; fi
 say "ROLLBACK_UNIT=$UNIT"

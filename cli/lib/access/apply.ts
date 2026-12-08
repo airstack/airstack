@@ -19,6 +19,7 @@ import { buildUnits } from '../units.js'
 import { createRemoteExecutor, sshArgs, sshConfigFromHost, userHost } from '../ssh.js'
 import { upsertSecret } from '../secrets-writer.js'
 import type { SSHConfig } from '../../types.js'
+import { sshKeysEnv } from '../fleet/ssh-keys.js'
 
 export interface AccessOptions {
   apply: boolean
@@ -66,6 +67,9 @@ export function scriptEnv(m: Machine, opts: AccessOptions, lock: boolean, runId:
     SSH_USER: m.host.ssh.user,
     LOCK_SSH_PASSWORD: String(lock),
     ROLLBACK_SECONDS: String(opts.rollbackSeconds ?? 300),
+    // host.ssh.authorizedKeys: "user line" per key. SSH_KEYS_MANAGED=false = leave keys alone.
+    SSH_KEYS_MANAGED: String(a.sshKeys !== undefined),
+    SSH_KEYS: a.sshKeys ? sshKeysEnv(a.sshKeys) : '',
   }
 }
 
@@ -105,8 +109,8 @@ export async function accessRun(fleet: Fleet, m: Machine, opts: AccessOptions): 
   const lines: AccessLine[] = []
   const a = m.host.access
   const c = a.console
-  if (c.kind === 'undeclared' && a.su === undefined && a.sshPassword === undefined) {
-    return { ok: true, lines: [{ level: 'warn', text: 'nothing to do: host.console, host.su and host.ssh.password are not set' }] }
+  if (c.kind === 'undeclared' && a.su === undefined && a.sshPassword === undefined && a.sshKeys === undefined) {
+    return { ok: true, lines: [{ level: 'warn', text: 'nothing to do: host.console, host.su, host.ssh.password and host.ssh.authorizedKeys are not set' }] }
   }
   if (c.kind === 'external') lines.push({ level: 'ok', text: `console login ${c.user}: set up by hand (managed: false), not changed` })
   if (c.kind === 'none') lines.push({ level: 'ok', text: 'console login: none (host.console: false)' })
