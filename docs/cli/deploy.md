@@ -184,8 +184,9 @@ Lockdown stops, and changes nothing, unless all of these are true:
 `--force` skips these checks. Then lockdown:
 
 1. Allows the SSH port on `tailscale0`.
-2. Starts a rescue timer on the machine (`airstack-ssh-rescue`). In 10 minutes it runs
-   `ufw allow <port>/tcp` and logs this.
+2. Installs a rescue timer on the machine (`airstack-ssh-rescue`, in `/etc/systemd/system`). In
+   10 minutes it runs `ufw allow <port>/tcp` and logs this. It survives a reboot: then it fires
+   10 minutes after the boot.
 3. Removes the public SSH rules (the SSH port and the bootstrap port).
 4. Opens a **new** SSH connection over the tailnet. Only when it works does lockdown stop the timer.
 

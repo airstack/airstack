@@ -96,7 +96,7 @@ async function deployMachine(fleet: Fleet, name: string, f: Flags, version: stri
   const remote: RemoteExecutor | undefined = f.stage ? undefined : createRemoteExecutor(sshConfigFromHost(machineUnit.config.host))
 
   if (f.install) {
-    const r = await runInstall(fleet, m, machineUnit, { step: f.step, finalize: f.finalize, undo: f.undo }, out)
+    const r = await runInstall(fleet, m, machineUnit, { step: f.step, finalize: f.finalize, undo: f.undo, force: f.force }, out)
     if (!r.ok || f.step) return r
     if (!(await writeMarker(remote!, markerYaml(fleet, m, version)))) {
       out.fail(`${name}: could not write /etc/airstack/machine.yaml`)

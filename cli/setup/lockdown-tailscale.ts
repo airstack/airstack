@@ -4,7 +4,7 @@
 //      can stay up (tailscale running, node key does not expire), and SSH over the tailnet works now;
 //   2. allows SSH on tailscale0 BEFORE it removes the public rule;
 //   3. installs a rescue timer on the box (unit files in /etc/systemd/system, so it survives a reboot)
-//      that reopens the public port in RESCUE_MIN minutes, or 2 minutes after a boot;
+//      that reopens the public port in RESCUE_MIN minutes, also counted again from a reboot;
 //   4. removes the public rule, opens a NEW SSH connection over the tailnet, and only then stops the timer.
 // If the new connection fails, the timer reopens the public port by itself, also after a reboot.
 // Every remote command goes over the tailnet (ctx.remote dials host.ssh.tailscaleHost), so closing the
@@ -28,7 +28,9 @@ export function rescueUnits(port: number): { service: string; timer: string } {
     ].join('\n'),
     timer: [
       '[Unit]', `Description=airstack: rescue timer for public SSH port ${port}`, '',
-      '[Timer]', `OnActiveSec=${RESCUE_MIN}min`, 'OnBootSec=2min', '',
+      // OnActiveSec only. The timer is enabled, so after a reboot it starts again at boot and fires
+      // RESCUE_MIN later. (OnBootSec would fire at once, because the box booted long ago.)
+      '[Timer]', `OnActiveSec=${RESCUE_MIN}min`, '',
       '[Install]', 'WantedBy=timers.target', '',
     ].join('\n'),
   }
@@ -170,7 +172,7 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
     await remote.run(REMOVE_RESCUE)
     fail(`the rescue timer did not start (${armed.stdout.trim().replace(/\n/g, ' ')}). Nothing closed: public port ${port} stays open.`)
   }
-  log(`  ok   rescue timer: reopens public port ${port} in ${RESCUE_MIN} min (or 2 min after a reboot) unless lockdown finishes`)
+  log(`  ok   rescue timer: reopens public port ${port} in ${RESCUE_MIN} min (also after a reboot) unless lockdown finishes`)
 
   // ── 4. Remove the public rules ──────────────────────────────────────────────
   log(`Closing public SSH port ${port}...`)

@@ -155,10 +155,10 @@ describe('lockdown over tailscale', () => {
 })
 
 describe('rescue units', () => {
-  it('survive a reboot: installed unit files, fire after the delay and 2 min after boot, then disable themselves', () => {
+  it('survive a reboot: installed unit files, fire after the delay (again from boot after a reboot), then disable themselves', () => {
     const u = rescueUnits(222)
     expect(u.timer).toMatch(/OnActiveSec=10min/)
-    expect(u.timer).toMatch(/OnBootSec=2min/)
+    expect(u.timer).not.toMatch(/OnBootSec/)  // would fire at once on a box that booted long ago
     expect(u.timer).toMatch(/WantedBy=timers.target/)
     expect(u.service).toMatch(/ufw allow 222\/tcp/)
     expect(u.service).toMatch(new RegExp(`systemctl disable ${RESCUE_UNIT}.timer`))
