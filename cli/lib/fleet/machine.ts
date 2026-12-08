@@ -6,7 +6,7 @@ import { resolveDefaults } from '../defaults.js'
 import { mergeLayers, isPlainObject, type Plain } from '../merge.js'
 import { parseYamlWithRefs, resolveRefs } from '../vars.js'
 import type { Fleet, HostConfig, Issue, Machine, StackInstance } from './types.js'
-import { REQUIRED_HOST_KEYS, SWAP_RE, normalizeHost } from './host.js'
+import { REQUIRED_HOST_KEYS, SSH_EXPOSE, SWAP_RE, normalizeHost } from './host.js'
 import { accessIssues, parseAccess } from './access.js'
 import { resolvePluginRef, resolveStackRef } from './refs.js'
 import { loadSecrets } from './secrets.js'
@@ -101,6 +101,13 @@ export function loadMachine(fleet: Fleet, name: string): Machine {
   for (const [key, get, example] of REQUIRED_HOST_KEYS) {
     const v = get(rawHost)
     if (v === undefined || v === null || v === '') issues.push({ level: 'fail', file: mFile, key, message: `required: ${example}. airstack has no default for it, so an airstack update never changes this machine` })
+  }
+  const rawExpose = ((m.host as Plain | undefined)?.ssh as Plain | undefined)?.expose
+  if (rawExpose !== undefined && !SSH_EXPOSE.includes(String(rawExpose) as never)) {
+    issues.push({ level: 'fail', file: mFile, key: 'host.ssh.expose', message: `'${String(rawExpose)}' is not valid: use ${SSH_EXPOSE.join(', ')}` })
+  }
+  if (host.ssh.expose === 'tailscale' && !host.ssh.tailscaleHost) {
+    issues.push({ level: 'fail', file: mFile, key: 'host.ssh.tailscaleHost', message: 'required with expose: tailscale: the tailnet address airstack connects to (100.x IP or MagicDNS name)' })
   }
   if (!host.swap) {
     issues.push({ level: 'warn', file: mFile, key: 'host.swap', message: 'not set: --install creates no swap file. Set a size (e.g. 8G) or none' })

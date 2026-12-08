@@ -13,6 +13,8 @@ host:
     port: 222                    # SSH port after setup (required)
     key: ~/.ssh/id_ed25519       # private key on this controller; --install copies the public key
     password: locked             # lock the SSH admin's password once the console login is verified
+    # expose: tailscale          # after lockdown: SSH only over the tailnet (docs/cli/deploy.md)
+    # tailscaleHost: web-1       # tailnet address airstack connects to with expose: tailscale
     # A fresh box answers on bootstrapPort as bootstrapUser. --install moves SSH to `port`,
     # reboots, and closes bootstrapPort only when `port` answers after the reboot.
     # bootstrapPort: 22          # default 22

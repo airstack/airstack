@@ -32,11 +32,18 @@ export interface HostConfig {
   /* How SSH is reached after lockdown:
    *   'public' — SSH port stays open to the internet (direct connections)
    *   'tunnel' — external SSH port is closed; connections route through a
-   *              Cloudflare tunnel via `cloudflared access ssh` */
-  sshExpose: 'public' | 'tunnel'
+   *              Cloudflare tunnel via `cloudflared access ssh`
+   *   'tailscale' — external SSH port is closed; airstack connects to sshTailscaleHost */
+  sshExpose: 'public' | 'tunnel' | 'tailscale'
   /* Cloudflare Access hostname for SSH when sshExpose === 'tunnel'
    * (e.g. ssh.example.com). Required for tunnel routing. */
   sshTunnelHostname: string
+  /* Tailnet address (100.x or MagicDNS name) airstack connects to when sshExpose === 'tailscale' */
+  sshTailscaleHost?: string
+  /* The console (KVM) login, for lockdown's "a way back in" check:
+   *   verified (managed, owner logged in once), unverified, external (set up outside airstack),
+   *   none (console: false), undeclared */
+  consoleState?: 'verified' | 'unverified' | 'external' | 'none' | 'undeclared'
   /* host.swap: swap file size for harden (8G, 512M), none, or '' (not set: no swap file) */
   swap: string
 }

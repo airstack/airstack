@@ -155,9 +155,48 @@ The steps `brew-shim`, `tailscale` and `lockdown` are not part of `--install`. R
 |---|---|
 | `brew-shim` | One Homebrew owner (`host.users.brewOwner` or the first dev account); a `brew` shim for the other accounts. |
 | `tailscale` | Install Tailscale and log in. |
-| `lockdown` | Close the public SSH port. SSH then works only through the Cloudflare tunnel. Needs `host.ssh.expose: tunnel` and `host.ssh.tunnelHostname`. |
+| `lockdown` | Close the public SSH port. With `host.ssh.expose: tunnel` (and `host.ssh.tunnelHostname`), SSH then works only through the Cloudflare tunnel. With `host.ssh.expose: tailscale` (and `host.ssh.tailscaleHost`), SSH works only over the tailnet. See [Lockdown over Tailscale](#lockdown-over-tailscale). |
 
 `--step` runs one step and does not write the marker or deploy.
+
+### Lockdown over Tailscale
+
+With `host.ssh.expose: tailscale`, airstack connects to `host.ssh.tailscaleHost` (a `100.x` address
+or the MagicDNS name) for every command, not to `host.ip`. Lockdown then closes the public SSH port.
+
+Set it up in this order:
+
+1. Install the box with `host.ssh.expose: public`: `airstack deploy <machine> --install`.
+2. Run `airstack deploy <machine> --install --step tailscale`.
+3. In the Tailscale admin console, give the machine a tag or disable key expiry for it.
+4. Log in once at the provider console. Set `host.console.verified` to that date.
+5. In the machine file, set `host.ssh.expose: tailscale` and `host.ssh.tailscaleHost`.
+6. Run `airstack deploy <machine> --install --step lockdown`.
+
+Lockdown stops, and changes nothing, unless all of these are true:
+
+- The console login is verified (`host.console.verified`), or the console is `external`.
+- Tailscale is `Running`, and the node key never expires.
+- `host.ssh.tailscaleHost` is this machine's tailnet address.
+- UFW is active, and `systemd-run` exists.
+- A new SSH connection over the tailnet works.
+
+`--force` skips these checks. Then lockdown:
+
+1. Allows the SSH port on `tailscale0`.
+2. Starts a rescue timer on the machine (`airstack-ssh-rescue`). In 10 minutes it runs
+   `ufw allow <port>/tcp` and logs this.
+3. Removes the public SSH rules (the SSH port and the bootstrap port).
+4. Opens a **new** SSH connection over the tailnet. Only when it works does lockdown stop the timer.
+
+If the new connection fails, the timer opens the public port again in 10 minutes. Wait for it,
+and do not stop it.
+
+`--step lockdown --undo` opens the public port again. It keeps the `tailscale0` rule. Then set
+`host.ssh.expose: public`.
+
+If the tailnet stops working later, log in at the provider console and run
+`sudo ufw allow <port>/tcp`.
 
 ## Drift guard and --force
 

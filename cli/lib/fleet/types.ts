@@ -27,12 +27,15 @@ export interface MachineRef {
   dir?: string
 }
 
+/** How SSH is reached after lockdown: public port, Cloudflare tunnel, or the tailnet only. */
+export type SshExpose = 'public' | 'tunnel' | 'tailscale'
+
 export interface HostConfig {
   hostname: string
   ip: string
   timezone: string
   /** port/user = the FINISHED machine; bootstrap* = a fresh box before setup (used only by --install). */
-  ssh: { user: string; port: number; key: string; hardenedPort: number; bootstrapPort: number; bootstrapUser: string; expose: 'public' | 'tunnel'; tunnelHostname: string }
+  ssh: { user: string; port: number; key: string; hardenedPort: number; bootstrapPort: number; bootstrapUser: string; expose: SshExpose; tunnelHostname: string; tailscaleHost: string }
   /** admins: members of the airstack-admin group (may run `airstack machine …` without full sudo). */
   users: { sudo: string; stack: string; dev: string[]; brewOwner: string; admins: string[] }
   dockerSubnet: string
