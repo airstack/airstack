@@ -54,9 +54,11 @@ export function register(config: unknown): Plugin {
     }],
     hooks: {
       'pre-stage': async (ctx: DeployContext) => {
-        const cf = (ctx.config.stack as { cloudflared?: { address?: string } }).cloudflared
-        if (!hostNetwork && !cf?.address) {
-          ctx.errors.push({ phase: 'pre-stage', fatal: true, message: `[cloudflare] host.dockerSubnet has no host 100 for the cloudflared address. Use a /25 or larger subnet, or set hostNetwork: true` })
+        // fleet check reports the cause (host.dockerSubnet in the machine file); this only stops a bad render.
+        const stack = ctx.config.stack as { cloudflared?: { address?: string }; airstack?: { machine?: string } }
+        if (!hostNetwork && !stack.cloudflared?.address) {
+          const file = stack.airstack?.machine ? `machines/${stack.airstack.machine}.yaml` : 'the machine file'
+          ctx.errors.push({ phase: 'pre-stage', fatal: true, message: `[cloudflare] ${file} host.dockerSubnet gives no cloudflared address (hostNetwork: false needs host 100 of it). Run: airstack fleet check` })
         }
         const e = ctx.manifest.entries
         e.CF_CONTAINER = `${ctx.config.stack.projectName}-cloudflared`

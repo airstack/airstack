@@ -56,7 +56,7 @@ function isCronExpr(s: string): boolean {
  */
 function parseSchedule(schedule: string, key: string): { cronExpr: string; timezone: string } {
   // No default schedule (issue #15): a cron without one would write a broken /etc/cron.d line.
-  if (!schedule.trim()) throw new Error(`cron crons.${key}.schedule is required, e.g. "4:00 AM" or "*/15 * * * *"`)
+  if (!schedule.trim()) throw new Error(`[cron] crons.${key}.schedule is required, e.g. "4:00 AM" or "*/15 * * * *". airstack has no default for it, so an airstack update never changes this machine`)
   if (isCronExpr(schedule)) {
     return { cronExpr: schedule, timezone: '' }
   }

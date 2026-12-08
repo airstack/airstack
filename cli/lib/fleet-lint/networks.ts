@@ -17,7 +17,7 @@ const KNOWN_HOST_PORTS: Record<string, Record<string, (cfg: Plain) => KnownPort[
     'cli-proxy-api': () => [{ port: 8317, proto: 'tcp', bind: '*' }],
     'usage-server': (cfg) => {
       const us = isPlainObject(cfg.usageServer) ? cfg.usageServer : {}
-      return [{ port: Number(us.port), proto: 'tcp', bind: '127.0.0.1' }]
+      return us.port === undefined ? [] : [{ port: Number(us.port), proto: 'tcp', bind: '127.0.0.1' }]
     },
   },
   'airstack/cloudflare': {

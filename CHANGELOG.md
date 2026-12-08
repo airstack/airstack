@@ -2,6 +2,26 @@
 
 All notable changes to airstack. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- Plugin settings that change a machine have no code defaults (issue #15). Required:
+  `airstack/cloudflare` `hostNetwork`, `memory`, `cpus`; `airstack/cliproxyapi` `memory` and, with
+  `usageServer`, `usageServer.repo`, `.port`, `.memory`; `airstack/backup` `destination` and
+  `retentionDays`; a schedule for every cron. `fleet check` names each missing key. To keep a
+  machine as it is, set the old values: `memory: 128M`, `cpus: 0.5`, `hostNetwork: false`
+  (cloudflare); `memory: 1G` (cliproxyapi); `repo:
+  https://github.com/simple10/cliproxyapi-usage-server.git`, `port: 18090`, `memory: 512M`
+  (usageServer); `destination: backups/`, `retentionDays: 30` (backup).
+- `fleet check` fails when `host.dockerSubnet` is not an IPv4 subnet in CIDR form.
+- With `hostNetwork: false`, the cloudflared address on the shared network is host 100 of
+  `host.dockerSubnet`. Before, it was always 10.200.0.100. For `10.200.0.0/24` (the template) the
+  address does not change. For a larger subnet that held 10.200.0.100 (for example
+  `10.0.0.0/8`), cloudflared now gets host 100 of that subnet (`10.0.0.100`), and the container is
+  recreated with the new address on the next deploy. airstack has no setting to keep the old
+  address. If a trustedProxies list or a firewall rule names 10.200.0.100, update it to the new
+  address. Or change `host.dockerSubnet` to `10.200.0.0/24`, which also recreates the shared network.
+  `fleet check` fails when the subnet has no host 100 (smaller than /25).
+
 ## 0.1.0
 
 The first public release.
@@ -28,11 +48,6 @@ The first public release.
 - No code defaults for settings that change a machine: `root`, `host.users.sudo`,
   `host.users.stack`, `host.ssh.port` and `host.dockerSubnet` are required. The machine template
   writes them. The template's dev account is `devuser`.
-- Plugin settings that change a machine have no code defaults either (issue #15). Required:
-  `airstack/cloudflare` `hostNetwork`, `memory`, `cpus`; `airstack/cliproxyapi` `memory` and, with
-  `usageServer`, `usageServer.repo`, `.port`, `.memory`; `airstack/backup` `destination` and
-  `retentionDays`; a schedule for every cron. The cloudflared address on the shared network is
-  host 100 of `host.dockerSubnet` (it was fixed at 10.200.0.100).
 - Login access: `host.console` (the provider console / KVM login: managed, `managed: false`, or
   `false`), `host.su`, `host.ssh.password` and `host.accounts`. No code defaults: the machine
   template writes every value. `airstack fleet access <machine> [--apply]` applies them with a

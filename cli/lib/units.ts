@@ -13,12 +13,14 @@
  */
 
 import { accessManifest } from './fleet/access.js'
+import { CLOUDFLARED_HOST, subnetHost } from './fleet/subnet.js'
 import { join } from 'node:path'
 import { resolveTz } from './schedule-time.js'
 import { CORE_ROOT, type Fleet, type Machine, type StackInstance } from './fleet.js'
 import { isPlainObject, type Plain } from './merge.js'
 import type { Config, HostConfig as LegacyHost, TemplateEntry } from '../types.js'
 
+export { subnetHost } from './fleet/subnet.js'
 export const MACHINE_UNIT = 'airstack'
 const COMPOSE_DESTS = ['docker-compose.yml', 'compose.yaml', 'compose.yml', 'docker-compose.yaml']
 
@@ -132,24 +134,6 @@ function deployConfig(p: ReturnType<typeof paths>, raw: Plain = {}): Config['dep
   }
 }
 
-/**
- * Host number `n` of an IPv4 subnet: subnetHost('10.200.0.0/24', 100) = '10.200.0.100'.
- * Derived from host.dockerSubnet, so the address moves with the subnet. '' when the subnet is not
- * IPv4 CIDR or has no host `n`.
- */
-export function subnetHost(subnet: string, n: number): string {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(subnet.trim())
-  if (!m) return ''
-  const octets = m.slice(1, 5).map(Number)
-  const bits = Number(m[5])
-  if (octets.some((o) => o > 255) || bits > 30) return ''
-  const ip = octets.reduce((a, o) => a * 256 + o, 0)
-  const size = 2 ** (32 - bits)
-  if (n < 1 || n > size - 2) return ''
-  const host = ip - (ip % size) + n
-  return [24, 16, 8, 0].map((s) => Math.floor(host / 2 ** s) % 256).join('.')
-}
-
 function machineUnit(fleet: Fleet, machine: Machine): DeployUnit {
   const p = paths(fleet, machine, MACHINE_UNIT)
   const { plugins, list } = legacyPlugins(machine.plugins)
@@ -169,7 +153,7 @@ function machineUnit(fleet: Fleet, machine: Machine): DeployUnit {
       ...(plugins.cloudflare ? {
         cloudflared: {
           image: String(cf.image ?? ''), tunnelToken: String(cf.tunnelToken ?? ''), hostNetwork: cf.hostNetwork === true,
-          memory: String(cf.memory ?? ''), cpus: String(cf.cpus ?? ''), address: subnetHost(machine.host.dockerSubnet, 100),
+          memory: String(cf.memory ?? ''), cpus: String(cf.cpus ?? ''), address: subnetHost(machine.host.dockerSubnet, CLOUDFLARED_HOST),
         },
       } : {}),
     },

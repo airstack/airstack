@@ -121,6 +121,22 @@ describe('machine loading', () => {
     expect(loadMachine(loadFleet(root), 'ops2').host.swap).toBe('none')
   })
 
+  it('host.dockerSubnet must be IPv4 CIDR; bridge-mode cloudflared needs its host 100 (issue #15)', () => {
+    const base = 'machine: ops2\nroot: /srv/airstack\nhost:\n  ip: 203.0.113.20\n  console: false\n  users: { sudo: adminroot, stack: stackroot }\n  ssh: { port: 222 }\n'
+    const cf = (hostNetwork: boolean) => `plugins:\n  airstack/cloudflare: { image: cloudflare/cloudflared:2026.10.7, hostNetwork: ${hostNetwork}, memory: 128M, cpus: 0.5 }\n`
+    const check = (subnet: string, plugins = '') => {
+      write('machines/ops2/machine.yaml', `${base}  dockerSubnet: ${subnet}\n${plugins}`)
+      return fails(loadMachine(loadFleet(root), 'ops2').issues).join('\n')
+    }
+    for (const bad of ['fd00::/64', '10.200.0.0', '10.300.0.0/24', '10.200.0.0/31']) {
+      expect(check(`"${bad}"`)).toMatch(/host\.dockerSubnet: .* is not an IPv4 subnet in CIDR form/)
+    }
+    expect(check('10.200.0.0/24', cf(false))).toBe('')
+    expect(check('10.200.0.0/26', cf(false))).toMatch(/plugins\.airstack\/cloudflare: hostNetwork: false puts cloudflared at host 100 .* 10\.200\.0\.0\/26 has no host 100/)
+    expect(check('10.200.0.0/26', cf(true))).toBe('')
+    expect(check('10.200.0.0/26')).toBe('')
+  })
+
   it('machine key must match the file name', () => {
     write('machines/ops2/machine.yaml', 'machine: ops3\nhost: { ip: 203.0.113.20 }\n')
     expect(fails(loadMachine(loadFleet(root), 'ops2').issues).join()).toMatch(/must equal the file name 'ops2'/)
