@@ -22,7 +22,7 @@
     # Static IP so any trustedProxies config stays stable.
     networks:
       stack-net:
-        ipv4_address: 10.200.0.100
+        ipv4_address: {{stack.cloudflared.address}}
     ports:
       - "127.0.0.1:20241:20241"   # metrics, host loopback only
 {{/if}}
@@ -32,5 +32,5 @@
     deploy:
       resources:
         limits:
-          cpus: "0.5"
-          memory: 128M
+          cpus: "{{stack.cloudflared.cpus}}"
+          memory: {{stack.cloudflared.memory}}

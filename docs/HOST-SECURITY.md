@@ -128,6 +128,9 @@ plugins:
   airstack/cloudflare:
     image: cloudflare/cloudflared:2026.10.7
     tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}
+    hostNetwork: false      # required, with memory and cpus (docs/cli/fleet.md)
+    memory: 128M
+    cpus: 0.5
     access:
       required: true        # default true: every public route must be behind Access
       exempt:               # deliberately public routes (hostname or hostname/path)

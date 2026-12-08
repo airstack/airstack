@@ -90,8 +90,24 @@ The app user can still read what it owns. Splitting deploy and runtime accounts 
 [simple10/cliproxyapi-usage-server](https://github.com/simple10/cliproxyapi-usage-server) is a token
 usage and cost dashboard. A proxy plugin (`usage-server.so`) writes a spool
 folder. The `usage-server` container reads the spool and Claude Code
-transcripts. Enable it with `plugins.cliproxyapi.usageServer` (see
-`stack.yml.example`). This adds the `usage-server` service and two extra mounts
+transcripts. Enable it with `plugins.cliproxyapi.usageServer`:
+
+```yaml
+airstack/cliproxyapi:
+  image: eceasy/cli-proxy-api:v8.1.8
+  memory: 1G
+  usageServer:
+    version: 0.1.2                 # release (git tag v0.1.2), built on the machine
+    repo: https://github.com/simple10/cliproxyapi-usage-server.git
+    port: 18090                    # loopback only
+    memory: 512M                   # container memory limit
+    uid: 1002                      # a user that can read transcriptsDir
+    gid: 1002
+    transcriptsDir: /home/devuser/.claude/projects
+```
+
+Every key is required: airstack has no defaults for settings that change a machine.
+This adds the `usage-server` service and two extra mounts
 on `cli-proxy-api` (`plugins/` read-only, `usage-spool/`). Removing the block
 drops the service and the mounts. The proxy still runs; it just loses usage
 tracking.

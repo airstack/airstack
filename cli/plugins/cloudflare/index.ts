@@ -15,6 +15,7 @@ import {
 } from './commands.js'
 import { parseAccessConfig } from './access.js'
 import { requireImage } from '../../lib/images.js'
+import { requireBoolean, requireCpus, requireMemory } from '../../lib/plugin-settings.js'
 import { accessGuard, CF_METRICS } from './deploy-guard.js'
 
 export { parseAccessConfig, type AccessConfig } from './access.js'
@@ -36,8 +37,13 @@ async function cfTunnelCommand(args: string[], ctx: PluginCommandContext): Promi
 
 export function register(config: unknown): Plugin {
   // Validate early: a bad access block fails `airstack fleet check` and deploy before anything runs.
-  const c = (config ?? {}) as { access?: unknown; image?: unknown }
+  const c = (config ?? {}) as { access?: unknown; image?: unknown; hostNetwork?: unknown; memory?: unknown; cpus?: unknown }
   requireImage('cloudflare', 'image', c.image, 'cloudflare/cloudflared')
+  // No defaults for settings that change the machine (issue #15): the machine template writes them.
+  const hostNetwork = requireBoolean('cloudflare', 'hostNetwork', c.hostNetwork,
+    'true = routes reach host loopback services (http://localhost:4040); false = routes reach containers on the shared network by name')
+  requireMemory('cloudflare', 'memory', c.memory, 'the cloudflared memory limit, e.g. memory: 128M')
+  requireCpus('cloudflare', 'cpus', c.cpus, 'the cloudflared CPU limit, e.g. cpus: 0.5')
   const access = parseAccessConfig(c.access)
   return {
     name: 'cloudflare',
@@ -48,6 +54,10 @@ export function register(config: unknown): Plugin {
     }],
     hooks: {
       'pre-stage': async (ctx: DeployContext) => {
+        const cf = (ctx.config.stack as { cloudflared?: { address?: string } }).cloudflared
+        if (!hostNetwork && !cf?.address) {
+          ctx.errors.push({ phase: 'pre-stage', fatal: true, message: `[cloudflare] host.dockerSubnet has no host 100 for the cloudflared address. Use a /25 or larger subnet, or set hostNetwork: true` })
+        }
         const e = ctx.manifest.entries
         e.CF_CONTAINER = `${ctx.config.stack.projectName}-cloudflared`
         e.CF_METRICS = CF_METRICS

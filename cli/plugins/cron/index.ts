@@ -1,7 +1,7 @@
 // Built-in cron plugin — generates cron entries and deploys cron scripts.
 //
 // Config schema (under plugins.cron in machines/<m>.yaml or airstack.yaml):
-//   default_timezone: America/Los_Angeles
+//   defaultTimezone: America/Los_Angeles   # optional; none = the machine's timezone
 //   crons:
 //     backup: "3:00 AM"
 //     host_alerter: { schedule: "*/15 * * * *", ... }
@@ -55,6 +55,8 @@ function isCronExpr(s: string): boolean {
  * Returns { cronExpr, timezone }.
  */
 function parseSchedule(schedule: string, key: string): { cronExpr: string; timezone: string } {
+  // No default schedule (issue #15): a cron without one would write a broken /etc/cron.d line.
+  if (!schedule.trim()) throw new Error(`cron crons.${key}.schedule is required, e.g. "4:00 AM" or "*/15 * * * *"`)
   if (isCronExpr(schedule)) {
     return { cronExpr: schedule, timezone: '' }
   }
@@ -445,6 +447,7 @@ async function postDeployHook(ctx: DeployContext, raw: unknown): Promise<void> {
 }
 
 export function register(config: unknown): Plugin {
+  parseConfig(config) // a bad cron block fails `fleet check` and deploy before anything runs
   return {
     name: 'cron',
     scope: 'any',

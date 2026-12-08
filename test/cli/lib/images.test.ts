@@ -31,7 +31,9 @@ describe('requireImage', () => {
     const { register: cp } = await import('../../../cli/plugins/cliproxyapi/index')
     expect(() => cf({ tunnelToken: 't' })).toThrow(/\[cloudflare\] image is required/)
     expect(() => cp({})).toThrow(/\[cliproxyapi\] image is required/)
-    expect(() => cp({ image: 'eceasy/cli-proxy-api:latest' })).not.toThrow()
+    expect(() => cp({ image: 'eceasy/cli-proxy-api:latest', memory: '1G' })).not.toThrow()
+    // memory has no default either (issue #15)
+    expect(() => cp({ image: 'eceasy/cli-proxy-api:v8.1.8' })).toThrow(/\[cliproxyapi\] memory is required: .*memory: 1G/)
   })
 })
 

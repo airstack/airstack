@@ -1431,6 +1431,16 @@ describe('cron host scripts ship only with host_ crons', () => {
   it('a stack unit without host_ crons excludes host-status/', async () => {
     const { register } = await import('../../../cli/plugins/cron/index')
     expect(register({ crons: { backup: '3:00 AM' } }).deployExclude).toEqual(['host-status'])
-    expect(register({ crons: { host_alerter: 'every 15 min' } }).deployExclude).toBeUndefined()
+    expect(register({ crons: { host_alerter: '*/15 * * * *' } }).deployExclude).toBeUndefined()
+  })
+})
+
+describe('cron schedules have no default (issue #15)', () => {
+  it('a cron without a schedule fails at register, naming the key', async () => {
+    const { register } = await import('../../../cli/plugins/cron/index')
+    expect(() => register({ crons: { host_cleanup: { env: { TMP_PRUNE: 'true' } } } })).toThrow(/crons\.host_cleanup\.schedule is required/)
+    expect(() => register({ crons: { backup: '' } })).toThrow(/crons\.backup\.schedule is required/)
+    expect(() => register({ crons: { backup: 'every day' } })).toThrow(/Could not parse/)
+    expect(() => register({ crons: { backup: '3:00 AM' } })).not.toThrow()
   })
 })

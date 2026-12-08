@@ -69,6 +69,10 @@ plugins:
   airstack/cloudflare:
     image: cloudflare/cloudflared:2026.10.7   # airstack pins no versions: set every image here
     tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}
+    # No airstack defaults for these: an airstack update never changes the container.
+    hostNetwork: false           # false: routes reach containers by name; true: host loopback (localhost:4040)
+    memory: 128M                 # container memory limit
+    cpus: 0.5                    # container CPU limit
     access:
       required: true             # every public hostname must be behind Cloudflare Access
       exempt: []                 # public on purpose, e.g. [hooks.example.com, app.example.com/webhook]
@@ -96,4 +100,4 @@ stacks:
   # cliproxy:
   #   stack: airstack/cliproxy
   #   plugins:
-  #     airstack/cliproxyapi: { image: eceasy/cli-proxy-api:v8.1.8, memory: 1G }
+  #     airstack/cliproxyapi: { image: eceasy/cli-proxy-api:v8.1.8, memory: 1G }   # both required

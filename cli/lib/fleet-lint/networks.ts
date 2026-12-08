@@ -8,7 +8,7 @@ import { parsePortEntry, type KnownPort, type Published } from './ports.js'
 
 /**
  * Host-network services of built-in plugins and the host ports their apps open.
- * Keyed by plugin ref, then compose service name. Plugin config is the (default-filled) plugin block.
+ * Keyed by plugin ref, then compose service name. Plugin config is the plugin block (its keys are required, so no defaults here).
  */
 const KNOWN_HOST_PORTS: Record<string, Record<string, (cfg: Plain) => KnownPort[]>> = {
   'airstack/cliproxyapi': {
@@ -17,7 +17,7 @@ const KNOWN_HOST_PORTS: Record<string, Record<string, (cfg: Plain) => KnownPort[
     'cli-proxy-api': () => [{ port: 8317, proto: 'tcp', bind: '*' }],
     'usage-server': (cfg) => {
       const us = isPlainObject(cfg.usageServer) ? cfg.usageServer : {}
-      return [{ port: Number(us.port ?? 18090), proto: 'tcp', bind: '127.0.0.1' }]
+      return [{ port: Number(us.port), proto: 'tcp', bind: '127.0.0.1' }]
     },
   },
   'airstack/cloudflare': {

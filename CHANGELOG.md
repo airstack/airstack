@@ -28,6 +28,11 @@ The first public release.
 - No code defaults for settings that change a machine: `root`, `host.users.sudo`,
   `host.users.stack`, `host.ssh.port` and `host.dockerSubnet` are required. The machine template
   writes them. The template's dev account is `devuser`.
+- Plugin settings that change a machine have no code defaults either (issue #15). Required:
+  `airstack/cloudflare` `hostNetwork`, `memory`, `cpus`; `airstack/cliproxyapi` `memory` and, with
+  `usageServer`, `usageServer.repo`, `.port`, `.memory`; `airstack/backup` `destination` and
+  `retentionDays`; a schedule for every cron. The cloudflared address on the shared network is
+  host 100 of `host.dockerSubnet` (it was fixed at 10.200.0.100).
 - Login access: `host.console` (the provider console / KVM login: managed, `managed: false`, or
   `false`), `host.su`, `host.ssh.password` and `host.accounts`. No code defaults: the machine
   template writes every value. `airstack fleet access <machine> [--apply]` applies them with a

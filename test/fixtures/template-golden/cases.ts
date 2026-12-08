@@ -45,10 +45,10 @@ export const CONTEXTS: Record<string, unknown> = {
     stack: {
       projectName: 'proj', installDir: '/home/app/proj', manifestDir: '/etc/m', dockerSubnet: '10.1.0.0/24',
       values: { port: 8080, tunnel: true, bind: '127.0.0.1', notExternal: true },
-      cloudflared: { image: 'cf:1', hostNetwork: true, tunnelToken: 'tok' },
+      cloudflared: { image: 'cf:1', hostNetwork: true, tunnelToken: 'tok', memory: '128M', cpus: '0.5', address: '10.1.0.100' },
     },
     host: { appUser: 'app', timezone: 'UTC', hostname: 'h1', sshUser: 'admin', ip: '192.0.2.1', sshPort: 22 },
-    plugins: { cliproxyapi: { image: 'proxy:1', memory: '2G', usageServer: { port: 8318, version: '0.1.2', uid: 1000, gid: 1000, transcriptsDir: '/t' } } },
+    plugins: { cliproxyapi: { image: 'proxy:1', memory: '2G', usageServer: { port: 8318, version: '0.1.2', uid: 1000, gid: 1000, transcriptsDir: '/t', memory: '512M' } } },
     compose: { pluginServices: '  a:\n    image: x\n' },
     manifest: { entries: { A: '1', B: 'two words', C: '' }, shellEntries: { A: "'1'", B: "'two words'", C: "''" } },
     phaseStatus: [row(0), row(1), row(2)], errors: [row(1), row(2)], changes: [row(3)],

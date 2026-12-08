@@ -228,6 +228,30 @@ stacks:
 
 To update: change the tag in the machine file, `airstack deploy <machine>`, commit.
 
+### Plugin settings with no default
+
+The same rule covers other plugin settings that change a machine. If airstack had a default
+and later changed it, every machine that used it would change on its next deploy. So these
+keys have no default. The templates (`airstack init`, `examples/fleet`) write them. A missing
+key fails `fleet check` and deploy, and the message names the key.
+
+| Plugin | Key | Template value |
+|---|---|---|
+| `airstack/cloudflare` | `hostNetwork` | `false` (routes reach containers by name) |
+| `airstack/cloudflare` | `memory` | `128M` |
+| `airstack/cloudflare` | `cpus` | `0.5` |
+| `airstack/cliproxyapi` | `memory` | `1G` |
+| `airstack/cliproxyapi` | `usageServer.repo` (with `usageServer`) | `https://github.com/simple10/cliproxyapi-usage-server.git` |
+| `airstack/cliproxyapi` | `usageServer.port` (with `usageServer`) | `18090` |
+| `airstack/cliproxyapi` | `usageServer.memory` (with `usageServer`) | `512M` |
+| `airstack/backup` | `destination` (with `sources` or `sets`) | `backups/` |
+| `airstack/backup` | `retentionDays` (with `sources` or `sets`) | `30` |
+| `airstack/cron` | `crons.<name>.schedule` | per cron |
+
+Defaults that only change output or checks stay: report layout, alert thresholds
+(`DISK_THRESHOLD`, ...), the Cloudflare Access guard (`access.*`). Values derived from other
+keys stay too: the cloudflared address is host 100 of `host.dockerSubnet`.
+
 | Option | Meaning |
 |---|---|
 | `<machine>...` | These machines. Patterns work. |

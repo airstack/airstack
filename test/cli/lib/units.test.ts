@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { loadFleet, loadMachine } from '../../../cli/lib/fleet'
-import { buildUnits, MACHINE_UNIT, pluginKey } from '../../../cli/lib/units'
+import { buildUnits, MACHINE_UNIT, pluginKey, subnetHost } from '../../../cli/lib/units'
 
 const FIXTURE = resolve(import.meta.dirname, '../../fixtures/fleet-basic')
 let root: string
@@ -66,5 +66,20 @@ describe('buildUnits', () => {
   it('pluginKey strips the built-in prefix only', () => {
     expect(pluginKey('airstack/cron')).toBe('cron')
     expect(pluginKey('hello')).toBe('hello')
+  })
+})
+
+describe('subnetHost (the cloudflared address on the shared network)', () => {
+  it('is host n of the subnet, so it moves with host.dockerSubnet', () => {
+    expect(subnetHost('10.200.0.0/24', 100)).toBe('10.200.0.100')
+    expect(subnetHost('172.30.8.0/22', 100)).toBe('172.30.8.100')
+    expect(subnetHost('10.200.0.5/24', 100)).toBe('10.200.0.100')
+    expect(subnetHost('10.0.0.0/16', 300)).toBe('10.0.1.44')
+  })
+  it('is empty when the subnet is not IPv4 CIDR or too small', () => {
+    expect(subnetHost('', 100)).toBe('')
+    expect(subnetHost('fd00::/64', 100)).toBe('')
+    expect(subnetHost('10.200.0.0/26', 100)).toBe('')
+    expect(subnetHost('10.300.0.0/24', 100)).toBe('')
   })
 })

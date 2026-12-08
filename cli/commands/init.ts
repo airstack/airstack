@@ -117,7 +117,10 @@ plugins:
   # airstack/cloudflare:
   #   image: cloudflare/cloudflared:<version>   # required: airstack pins no image versions
   #   tunnelToken: \${CLOUDFLARE_TUNNEL_TOKEN}
-  #   access: { required: true, onDeploy: refuse, onScan: alert }
+  #   hostNetwork: false         # required: false = routes reach containers by name; true = host loopback
+  #   memory: 128M               # required: container memory limit
+  #   cpus: 0.5                  # required: container CPU limit
+  #   access: { required: true, exempt: [], onDeploy: refuse, onScan: alert }
 
 # Stack instances: instance name -> overlay. No \`stack:\` key = stacks/<instance name>/ in this repo.
 stacks: {}
@@ -126,7 +129,7 @@ stacks: {}
 #  cliproxy:
 #    stack: airstack/cliproxy
 #    plugins:
-#      airstack/cliproxyapi: { image: "eceasy/cli-proxy-api:<version>" }
+#      airstack/cliproxyapi: { image: "eceasy/cli-proxy-api:<version>", memory: 1G }
 `
 
 const STACKS_README = `# stacks/
