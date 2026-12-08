@@ -19,7 +19,7 @@ import { buildUnits } from '../units.js'
 import { createRemoteExecutor, sshArgs, sshConfigFromHost, userHost } from '../ssh.js'
 import { upsertSecret } from '../secrets-writer.js'
 import type { SSHConfig } from '../../types.js'
-import { sshKeysEnv } from '../fleet/ssh-keys.js'
+import { forwardUsers, sshKeysEnv } from '../fleet/ssh-keys.js'
 
 export interface AccessOptions {
   apply: boolean
@@ -70,6 +70,8 @@ export function scriptEnv(m: Machine, opts: AccessOptions, lock: boolean, runId:
     // host.ssh.authorizedKeys: "user line" per key. SSH_KEYS_MANAGED=false = leave keys alone.
     SSH_KEYS_MANAGED: String(a.sshKeys !== undefined),
     SSH_KEYS: a.sshKeys ? sshKeysEnv(a.sshKeys) : '',
+    // Users with a forward key: AllowTcpForwarding local in their Match block.
+    SSH_FORWARD_USERS: a.sshKeys ? forwardUsers(a.sshKeys).join(' ') : '',
   }
 }
 
