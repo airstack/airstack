@@ -262,17 +262,34 @@ describe('pmg node commands and check', () => {
 })
 
 describe('loginArgv', () => {
-  it('runs argv through the login shell without a second round of quoting', () => {
-    expect(loginArgv('/bin/bash', ['/x/pmg', 'setup', 'doctor', '--json'])).toEqual(['/bin/bash', '-l', '-i', '-c', 'exec "$@"', 'pmg', '/x/pmg', 'setup', 'doctor', '--json'])
-    expect(loginArgv('/usr/bin/fish', ['/x/pmg'])).toEqual(['/usr/bin/fish', '-l', '-i', '-c', 'exec $argv', '/x/pmg'])
-    expect(loginArgv('/usr/sbin/nologin', ['/x/pmg'])[0]).toBe('/bin/bash')
+  it('builds one simply-quoted command; unknown shells fall back to /bin/sh; unsafe args throw', () => {
+    expect(loginArgv('/bin/bash', ['/x/pmg', 'setup', 'doctor', '--json'])).toEqual(['/bin/bash', '-l', '-i', '-c', "exec '/x/pmg' 'setup' 'doctor' '--json'"])
+    expect(loginArgv('/usr/sbin/nologin', ['/x/pmg'])[0]).toBe('/bin/sh')
+    expect(() => loginArgv('/bin/bash', ["/x/p'mg"])).toThrow(/unsafe argument/)
   })
 
-  it('bash: "$@" keeps arguments as they are', () => {
-    const [sh, ...rest] = loginArgv('/bin/bash', ['printf', '%s|', 'a b', "c'd"])
-    const r = spawnSync(sh, rest.map((a) => (a === '-l' || a === '-i' ? '' : a)).filter(Boolean), { encoding: 'utf-8', env: { HOME: '/nonexistent', PATH: process.env.PATH ?? '' } })
-    expect(r.stdout).toBe("a b|c'd|")
-  })
+  // The real thing: a login + interactive shell, no TTY, stdin closed, rc files that print text.
+  const shells = ['/bin/bash', '/bin/zsh', '/bin/sh', '/bin/dash', '/usr/bin/fish', '/opt/homebrew/bin/fish'].filter((s) => spawnSync('test', ['-x', s]).status === 0)
+  for (const sh of shells) {
+    it(`${sh}: runs argv as-is and the doctor JSON survives rc output`, () => {
+      const home = mkdtempSync(join(tmpdir(), 'pmg-login-'))
+      try {
+        for (const rc of ['.profile', '.bash_profile', '.bashrc', '.zshrc', '.zprofile']) writeFileSync(join(home, rc), 'echo "welcome {to} the box"\n')
+        mkdirSync(join(home, '.config', 'fish'), { recursive: true })
+        writeFileSync(join(home, '.config', 'fish', 'config.fish'), 'echo "welcome {to} the box"\n')
+        const tool = join(home, 'fakepmg')
+        writeFileSync(tool, `#!/bin/sh\nprintf '{\\n  "schema_version": 1,\\n  "checks": [{"name": "a", "status": "pass"}],\\n  "args": "%s"\\n}\\n' "$*"\necho "bye }"\n`)
+        chmodSync(tool, 0o755)
+        const [cmd, ...args] = loginArgv(sh, [tool, 'setup', 'doctor', '--json'])
+        const r = spawnSync(cmd, args, { encoding: 'utf-8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'], env: { HOME: home, PATH: '/usr/bin:/bin', TERM: 'dumb', ZDOTDIR: home, XDG_CONFIG_HOME: join(home, '.config') } })
+        expect(r.status).toBe(0)
+        expect(parseDoctor('u', r.stdout)[0]).toMatchObject({ level: 'ok' })
+        expect(r.stdout).toContain('"args": "setup doctor --json"')
+      } finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    })
+  }
 })
 
 describe('pmg doctor', () => {
@@ -299,7 +316,7 @@ describe('pmg doctor', () => {
   })
 
   it('reads the JSON when a login shell prints text around it', () => {
-    expect(parseDoctor('u', 'Welcome!\n' + doc([pass('a')]) + '\nbye\n')[0]).toMatchObject({ level: 'ok' })
+    expect(parseDoctor('u', 'Welcome {friend}!\n' + JSON.stringify(JSON.parse(doc([pass('a')])), null, 2) + '\nbye }\n')[0]).toMatchObject({ level: 'ok' })
   })
 
   it('not protected without a failed check still warns', () => {

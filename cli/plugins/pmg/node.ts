@@ -109,10 +109,18 @@ function safeStateDir(create = false): boolean {
   }
 }
 
-/** argv run by the user's login shell: `<shell> -lic 'exec "$@"' pmg argv…` (fish: $argv). */
+const SAFE_ARG = /^[\w./+:=@-]+$/
+
+/**
+ * argv run by the user's login shell: `<shell> -l -i -c "exec 'a' 'b'"`. Plain single quotes mean
+ * the same in sh, bash, zsh, ksh, fish and csh, because the arguments hold no quote or backslash
+ * (the bin path is checked by the plugin config; the rest are fixed words). Unknown shells
+ * (nologin, …) fall back to /bin/sh.
+ */
 export function loginArgv(shell: string, argv: string[]): string[] {
-  const sh = /(^|\/)(bash|zsh|ksh|sh|dash|fish)$/.test(shell) ? shell : '/bin/bash' // nologin etc.
-  return /fish$/.test(sh) ? [sh, '-l', '-i', '-c', 'exec $argv', ...argv] : [sh, '-l', '-i', '-c', 'exec "$@"', 'pmg', ...argv]
+  for (const a of argv) if (!SAFE_ARG.test(a)) throw new Error(`unsafe argument for a login shell: ${a}`)
+  const sh = /(^|\/)(bash|zsh|ksh|mksh|sh|dash|fish|tcsh|csh)$/.test(shell) ? shell : '/bin/sh'
+  return [sh, '-l', '-i', '-c', `exec ${argv.map((a) => `'${a}'`).join(' ')}`]
 }
 
 export const realSys: PmgSys = {
@@ -250,8 +258,10 @@ export interface DoctorLine { level: 'ok' | 'warn' | 'fail'; text: string; fix?:
 export function parseDoctor(user: string, json: string): DoctorLine[] {
   const title = `pmg doctor (${user})`
   let doc: DoctorDoc
-  // A login shell's rc files can print text before or after the JSON: read from the first "{" to the last "}".
-  const body = json.slice(Math.max(0, json.indexOf('{')), json.lastIndexOf('}') + 1)
+  // A login shell's rc files can print text around the JSON. pmg prints it pretty: the object
+  // starts with a line "{" and ends with the first line "}" after it (inner lines are indented).
+  const m = json.match(/^\{[ \t]*$[\s\S]*?^\}[ \t]*$/m)
+  const body = m ? m[0] : json.slice(Math.max(0, json.indexOf('{')), json.lastIndexOf('}') + 1)
   try { doc = JSON.parse(body) as DoctorDoc } catch { return [{ level: 'warn', text: `${title}: pmg setup doctor --json gave no JSON` }] }
   if (doc.schema_version !== 1) return [{ level: 'warn', text: `${title}: unknown doctor schema_version ${doc.schema_version ?? 'none'} (airstack reads 1)` }]
   const out: DoctorLine[] = []
