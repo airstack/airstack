@@ -79,21 +79,46 @@ if [ "$REPORT_MAX_HOURS" -gt 0 ]; then
   fi
 fi
 
+
+# curl reads the URL from stdin (-K -), so a token in it does not show in `ps`.
+url_cfg() { printf 'url = "%s"\n' "$1"; }
+
 # Outside heartbeat: proves this machine and its cron run. Best effort.
 if [ -n "${HEARTBEAT_URL:-}" ]; then
-  curl -fsS -m 10 -o /dev/null "$HEARTBEAT_URL" 2>/dev/null || echo "$(date): warn: heartbeat GET failed"
+  url_cfg "$HEARTBEAT_URL" | curl -fsS -m 10 -o /dev/null -K - 2>/dev/null || echo "$(date): warn: heartbeat GET failed"
 fi
 
 previous=$(cat "$STATE_FILE" 2>/dev/null || true)
 [ "$keys" = "$previous" ] && exit 0
 
+name_of() {
+  case "$1" in
+    health) echo "the 15-minute host alerter (health.json)" ;;
+    report) echo "the daily report (report-sent-ok)" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# What changed since the last message: new problems, and checks that are ok again.
+added=""; recovered=""
+for k in $keys; do case " $previous " in *" $k "*) ;; *) added="${added}${k} " ;; esac; done
+for k in $previous; do case " $keys " in *" $k "*) ;; *) recovered="${recovered}${k} " ;; esac; done
+rec_lines=""
+for k in $recovered; do rec_lines="${rec_lines}- Recovered: $(name_of "$k")
+"; done
+
 title="${REPORT_TITLE:-$(hostname)}"
-if [ -n "$keys" ]; then
+if [ -n "$added" ]; then
   message="${title}: Watchdog alert
-${problems}-> Look at ${ALERTER_LOG}
+${problems}${rec_lines}-> Look at ${ALERTER_LOG}
 -> Then run: sudo airstack doctor (it tests the cron env files)"
 else
-  message="${title}: Watchdog recovery: the host alerter runs again."
+  still=""
+  for k in $keys; do still="${still}- Still not ok: $(name_of "$k")
+"; done
+  message="${title}: Watchdog recovery
+${rec_lines}${still}"
+  message=$(printf '%s' "$message")   # drop the last newline
 fi
 
 if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
@@ -102,7 +127,7 @@ if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
   exit 1
 fi
 
-response=$(curl -s -m 30 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+response=$(url_cfg "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" | curl -s -m 30 -K - \
   --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=${message}")
 case "$response" in
   *'"ok":true'*)

@@ -145,6 +145,17 @@ function parseConfig(raw: unknown): CronPluginConfig {
   return { defaultTimezone, crons }
 }
 
+/** Unwise but valid choices: warn, do not fail. */
+export function configWarnings(config: CronPluginConfig): string[] {
+  const out: string[] = []
+  const wd = config.crons.host_watchdog
+  const hasReport = Object.values(config.crons).some((e) => /(^|\s)--report(\s|$)/.test(e.script))
+  if (wd && !hasReport && wd.vars.WATCHDOG_REPORT_MAX_HOURS !== '0') {
+    out.push('[cron] host_watchdog checks the daily report, but no cron sends it (host_alerter.sh --report), so it alerts after 26 h. Set crons.host_watchdog.env.WATCHDOG_REPORT_MAX_HOURS: "0", or add the host_alerter_report cron.')
+  }
+  return out
+}
+
 // ── Cron file generation ────────────────────────────────────────────────────
 
 /** Shell-safe single-quoted value for the sourced env file. */
@@ -192,6 +203,7 @@ function generateCronFile(entry: CronEntry, installDir: string, projectName: str
 async function preStageHook(ctx: DeployContext, raw: unknown): Promise<void> {
   const config = parseConfig(raw)
   const { projectName } = ctx.config.stack
+  for (const message of configWarnings(config)) ctx.errors.push({ phase: 'pre-stage', fatal: false, message })
 
   // Register sourced library (not directly executed)
   ctx.registeredFiles.scripts.exclude.push('plugins/cron/lib/stacks.sh', 'plugins/cron/lib/report.sh')

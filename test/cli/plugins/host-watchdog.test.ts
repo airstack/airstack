@@ -16,8 +16,8 @@ describe('host_watchdog.sh', () => {
     root = makeTmpDir('watchdog')
     mkdirSync(health(), { recursive: true })
     mkdirSync(join(root, 'bin'))
-    // Fake curl: logs its arguments; Telegram answers $CURL_ANSWER.
-    writeFileSync(join(root, 'bin', 'curl'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${root}/curl.log"\nprintf '%s' "\${CURL_ANSWER:-{\\"ok\\":true}}"\n`)
+    // Fake curl: logs its arguments as "ARGS ..." and its stdin (the -K config); answers $CURL_ANSWER.
+    writeFileSync(join(root, 'bin', 'curl'), `#!/bin/sh\nprintf 'ARGS %s\\n' "$*" >> "${root}/curl.log"\ncat >> "${root}/curl.log"\nprintf '%s' "\${CURL_ANSWER:-{\\"ok\\":true}}"\n`)
     chmodSync(join(root, 'bin', 'curl'), 0o755)
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -79,8 +79,30 @@ describe('host_watchdog.sh', () => {
     fresh()
     expect(run().code).toBe(0)
     expect(curl()).toContain('web-1: Watchdog recovery')
+    expect(curl()).toContain('- Recovered: the 15-minute host alerter (health.json)')
     run()
     expect(curl().match(/sendMessage/g)).toHaveLength(2)
+  })
+
+  it('two problems, then one: a recovery that names the check that is ok again', () => {
+    ago('health.json', 3 * 3600)
+    ago('report-sent-ok', 30 * 3600)
+    run()
+    ago('health.json', 60)
+    run()
+    const second = curl().split('ARGS ').pop() ?? ''
+    expect(second).toContain('Watchdog recovery')
+    expect(second).toContain('- Recovered: the 15-minute host alerter (health.json)')
+    expect(second).toContain('- Still not ok: the daily report (report-sent-ok)')
+    expect(second).not.toContain('Watchdog alert')
+  })
+
+  it('the bot token is not on the curl command line', () => {
+    ago('health.json', 3 * 3600)
+    run()
+    const args = curl().split('\n').filter((l) => l.startsWith('ARGS ')).join('\n')
+    expect(args).not.toContain('TOKEN')
+    expect(curl()).toContain('url = "https://api.telegram.org/botTOKEN/sendMessage"')
   })
 
   it('missing files count from the first watchdog run', () => {

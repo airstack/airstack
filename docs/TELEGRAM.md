@@ -82,7 +82,10 @@ The alerter cannot report its own failure. A bad `crons/.env` stops it, and then
 - It sends one message per problem and one recovery message.
 - The message names the file, its age, and the alerter log to read next.
 - Env knobs: `WATCHDOG_HEALTH_MAX_MIN` (45) and `WATCHDOG_REPORT_MAX_HOURS` (26). `0` turns a check off.
-  Set `WATCHDOG_REPORT_MAX_HOURS: 0` when the machine has no `host_alerter_report` cron.
+  Set `WATCHDOG_REPORT_MAX_HOURS: "0"` when the machine has no `host_alerter_report` cron. Deploy
+  warns when you forget.
+- A recovery message names the check that is ok again, and any check that is still not ok.
+- curl reads the Telegram URL from stdin, so the bot token does not show in `ps`.
 
 ### Outside heartbeat (optional)
 
