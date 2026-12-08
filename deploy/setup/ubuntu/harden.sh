@@ -15,7 +15,7 @@ set -euo pipefail
 #
 # Optional env:
 #   SSH_CURRENT_USER     Current SSH user to keep during transition (default: root)
-#   SWAP_SIZE            Swap file size (default: 8G)
+#   SWAP_SIZE            Swap file size from host.swap (8G, 512M), or none. Empty = no swap file.
 #   FINALIZE             If "true", run phase 2 (close the bootstrap port)
 #   SSH_BOOTSTRAP_PORT   Port of the fresh machine (default: 22)
 #
@@ -28,7 +28,7 @@ SSH_PORT="${SSH_PORT:-22}"
 BOOT_PORT="${SSH_BOOTSTRAP_PORT:-22}"   # the port a fresh machine answers on (host.ssh.bootstrapPort)
 SUDO_USER="${SUDO_USER:-admin}"
 SSH_CURRENT_USER="${SSH_CURRENT_USER:-root}"
-SWAP_SIZE="${SWAP_SIZE:-8G}"
+SWAP_SIZE="${SWAP_SIZE:-}"   # host.swap: no default, so an airstack update never changes it
 FINALIZE="${FINALIZE:-false}"
 
 if [ -z "${SSH_HARDENED_PORT:-}" ]; then
@@ -189,12 +189,22 @@ echo "  SSH listening on ports ${BOOT_PORT} and ${SSH_HARDENED_PORT}"
 
 # ── 3. Swap ─────────────────────────────────────────────────────────────────
 
-CURRENT_STEP="swap configuration (${SWAP_SIZE})"
-echo "==> Configuring swap (${SWAP_SIZE})..."
+CURRENT_STEP="swap configuration (${SWAP_SIZE:-not set})"
+echo "==> Configuring swap (${SWAP_SIZE:-host.swap not set})..."
+
+if [ -n "$SWAP_SIZE" ] && [ "$SWAP_SIZE" != "none" ] && ! printf '%s' "$SWAP_SIZE" | grep -Eq '^[1-9][0-9]*[MG]$'; then
+  echo "ERROR: SWAP_SIZE '${SWAP_SIZE}' is not a size such as 8G or 512M, or none" >&2
+  exit 1
+fi
 
 if swapon --show --noheadings | grep -q .; then
   # Any active swap (our /swapfile, zram, a swap partition) is enough.
-  echo "  Swap already active ($(swapon --show --noheadings | awk '{print $1}' | paste -sd, -)), skipping creation"
+  # It is never resized: change it by hand.
+  echo "  Swap already active ($(swapon --show --noheadings | awk '{print $1 " " $3}' | paste -sd, -)), skipping creation"
+elif [ -z "$SWAP_SIZE" ]; then
+  echo "  WARNING: host.swap is not set in the machine file; no swap file created" >&2
+elif [ "$SWAP_SIZE" = "none" ]; then
+  echo "  host.swap: none; no swap file created"
 else
   fallocate -l "${SWAP_SIZE}" /swapfile
   chmod 600 /swapfile
@@ -216,7 +226,7 @@ echo 'vm.swappiness=10' > /etc/sysctl.d/99-swap.conf
 
 if swapon --show --noheadings | grep -q .; then
   echo "  Swap: $(swapon --show --noheadings | awk '{print $1 " " $3}' | paste -sd, -)"
-else
+elif [ "$SWAP_SIZE" != "none" ]; then
   echo "  WARNING: no swap active" >&2
 fi
 

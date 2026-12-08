@@ -129,7 +129,9 @@ The sequence:
 1. `base`: packages and users (admin, stack owner, dev accounts). When the machine has no
    `SUDO_USER_PASSWORD` secret, airstack makes one and saves it in
    `.airstack/secrets/<machine>.jsonc`.
-2. `harden`: SSH and firewall settings. Opens `ssh.port`. The bootstrap port stays open.
+2. `harden`: SSH and firewall settings. Opens `ssh.port`. The bootstrap port stays open. When
+   the box has no swap, it creates a swap file of size `host.swap`. Existing swap is never
+   changed. `host.swap: none` or no `host.swap` creates no swap file.
 3. `docker`: the root Docker daemon. Only the stack owner joins the `docker` group.
 4. `rootless`: a rootless Docker daemon for each dev account. Only when `host.users.dev` is not
    empty.

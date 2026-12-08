@@ -36,6 +36,8 @@ export interface HostConfig {
   /** admins: members of the airstack-admin group (may run `airstack machine …` without full sudo). */
   users: { sudo: string; stack: string; dev: string[]; brewOwner: string; admins: string[] }
   dockerSubnet: string
+  /** Swap file that harden creates when no swap is active: a size (8G, 512M), none, or '' (not set). */
+  swap: string
   /** Login access (console, su, SSH admin password, other accounts): see access.ts. */
   access: AccessConfig
 }

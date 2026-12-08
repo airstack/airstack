@@ -6,7 +6,7 @@ import { resolveDefaults } from '../defaults.js'
 import { mergeLayers, isPlainObject, type Plain } from '../merge.js'
 import { parseYamlWithRefs, resolveRefs } from '../vars.js'
 import type { Fleet, HostConfig, Issue, Machine, StackInstance } from './types.js'
-import { REQUIRED_HOST_KEYS, normalizeHost } from './host.js'
+import { REQUIRED_HOST_KEYS, SWAP_RE, normalizeHost } from './host.js'
 import { accessIssues, parseAccess } from './access.js'
 import { resolvePluginRef, resolveStackRef } from './refs.js'
 import { loadSecrets } from './secrets.js'
@@ -100,6 +100,11 @@ export function loadMachine(fleet: Fleet, name: string): Machine {
   for (const [key, get, example] of REQUIRED_HOST_KEYS) {
     const v = get(rawHost)
     if (v === undefined || v === null || v === '') issues.push({ level: 'fail', file: mFile, key, message: `required: ${example}. airstack has no default for it, so an airstack update never changes this machine` })
+  }
+  if (!host.swap) {
+    issues.push({ level: 'warn', file: mFile, key: 'host.swap', message: 'not set: --install creates no swap file. Set a size (e.g. 8G) or none' })
+  } else if (!SWAP_RE.test(host.swap)) {
+    issues.push({ level: 'fail', file: mFile, key: 'host.swap', message: `'${host.swap}' is not a swap size: use a size such as 8G or 512M, or none` })
   }
   if (typeof m.root !== 'string') issues.push({ level: 'fail', file: mFile, key: 'root', message: 'required: the machine root, e.g. root: /srv/airstack. airstack has no default for it' })
   const machineRoot = typeof m.root === 'string' ? m.root : ''

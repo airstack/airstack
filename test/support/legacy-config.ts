@@ -170,6 +170,7 @@ export function loadConfig(projectRoot: string): Config {
         ? 'tunnel'
         : 'public'),
     sshTunnelHostname: String(rawHost.sshTunnelHostname ?? env.SSH_TUNNEL_HOSTNAME ?? ''),
+    swap: String(rawHost.swap ?? ''),
   }
 
   // Set default for sshHardenedPort if not set

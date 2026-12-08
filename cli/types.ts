@@ -37,6 +37,8 @@ export interface HostConfig {
   /* Cloudflare Access hostname for SSH when sshExpose === 'tunnel'
    * (e.g. ssh.example.com). Required for tunnel routing. */
   sshTunnelHostname: string
+  /* host.swap: swap file size for harden (8G, 512M), none, or '' (not set: no swap file) */
+  swap: string
 }
 
 export interface TemplateEntry {

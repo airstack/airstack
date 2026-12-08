@@ -84,6 +84,7 @@ function legacyHost(machine: Machine, runUser: string): LegacyHost {
     sshBootstrapPort: h.ssh.bootstrapPort,
     sshExpose: h.ssh.expose,
     sshTunnelHostname: h.ssh.tunnelHostname,
+    swap: h.swap,
   }
 }
 

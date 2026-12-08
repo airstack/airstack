@@ -138,6 +138,8 @@ It checks:
 - Host ports: two services that publish the same host port.
 - Rootless Docker: no shared `airstack` network, no host port below 1024, no host networking.
 - Tailscale `ports` and `serve` entries that no stack publishes (warning).
+- Swap: `host.swap` missing is a warning (set a size such as `8G`, or `none`). A value that is
+  not a size fails.
 - Login access: `host.console` missing is a warning (set it, or `false` to opt out); bad
   `console`, `su`, `ssh.password` or `accounts` values fail ([ACCESS.md](../ACCESS.md)).
 - Images: a built-in plugin without its `image` setting fails. An image with a floating tag

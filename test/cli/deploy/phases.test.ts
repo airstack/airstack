@@ -11,7 +11,7 @@ import type { DeployContext, DeployPhase, Plugin, Config } from '../../../cli/ty
 function makeConfig(overrides?: Partial<Config>): Config {
   return {
     stackConfig: { stackFile: '/test/stack.yml', envFile: '/test/.env', allowUnsafeGit: false },
-    host: { hostname: 'test', timezone: '', appUser: 'test', ip: '127.0.0.1', sshUser: 'root', sshPort: 22, sshKey: '', sudoUser: 'root', sudoUserPassword: '', appUserPassword: '', devUsers: [], brewOwner: '', sshHardenedPort: 2222, sshExpose: 'public', sshTunnelHostname: '' },
+    host: { hostname: 'test', timezone: '', appUser: 'test', ip: '127.0.0.1', sshUser: 'root', sshPort: 22, sshKey: '', sudoUser: 'root', sudoUserPassword: '', appUserPassword: '', devUsers: [], brewOwner: '', sshHardenedPort: 2222, sshExpose: 'public', sshTunnelHostname: '', swap: '' },
     stack: { installDir: '/test', projectName: 'test' } as Config['stack'],
     templates: {},
     plugins: {},

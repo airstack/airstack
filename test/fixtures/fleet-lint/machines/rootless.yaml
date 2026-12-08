@@ -5,6 +5,7 @@ host:
   users: { sudo: adminroot, stack: stackroot, dev: [devuser] }
   ssh: { port: 222 }
   dockerSubnet: 10.200.0.0/24
+  swap: 8G
 stacks:
   shared:
     user: devuser

@@ -35,12 +35,17 @@ export function normalizeHost(h: Plain, machine: string): HostConfig {
       admins: Array.isArray(users.admins) ? users.admins.map(String) : [],
     },
     dockerSubnet: String(h.dockerSubnet ?? ''),
+    // host.swap: a size (8G, 512M) or none. Missing = '' (harden creates no swap; fleet check warns).
+    swap: h.swap === undefined || h.swap === null ? '' : String(h.swap),
     // Filled by loadMachine (parseAccess), which also reports its issues.
     access: { console: { kind: 'undeclared' }, accounts: {} },
   }
 }
 
 /** Keys a machine file must set (no code defaults), with an example for the error message. */
+/** host.swap: a swap file size such as 8G or 512M, or none. */
+export const SWAP_RE = /^(none|[1-9][0-9]*[MG])$/
+
 export const REQUIRED_HOST_KEYS: [string, (h: Plain) => unknown, string][] = [
   ['host.users.sudo', (h) => (h.users as Plain | undefined)?.sudo, 'the SSH admin with full sudo, e.g. adminroot'],
   ['host.users.stack', (h) => (h.users as Plain | undefined)?.stack, 'the stack owner (root Docker, no login), e.g. stackroot'],

@@ -10,7 +10,7 @@ import type { DeployContext, Config, RemoteExecutor } from '../../../cli/types'
 function makeConfig(): Config {
   return {
     stackConfig: { stackFile: '/opt/test/stack.yml', envFile: '/opt/test/.env', allowUnsafeGit: false },
-    host: { hostname: 'test', timezone: '', appUser: 'test', ip: '127.0.0.1', sshUser: 'root', sshPort: 22, sshKey: '', sudoUser: 'root', sudoUserPassword: '', appUserPassword: '', devUsers: [], brewOwner: '', sshHardenedPort: 2222, sshExpose: 'public', sshTunnelHostname: '' },
+    host: { hostname: 'test', timezone: '', appUser: 'test', ip: '127.0.0.1', sshUser: 'root', sshPort: 22, sshKey: '', sudoUser: 'root', sudoUserPassword: '', appUserPassword: '', devUsers: [], brewOwner: '', sshHardenedPort: 2222, sshExpose: 'public', sshTunnelHostname: '', swap: '' },
     stack: { installDir: '/opt/test', projectName: 'test' } as Config['stack'],
     templates: {},
     plugins: {},
