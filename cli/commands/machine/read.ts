@@ -8,7 +8,8 @@ import { compose, services } from '../../node/compose.js'
 import { cronScript, runWithEnv, securityScript } from '../../node/host-scripts.js'
 import { findUnit, unitNames, type NodeInfo, type NodeUnit } from '../../node/units.js'
 import { Store } from '../../node/store.js'
-import { EXIT, type Output } from '../../lib/output.js'
+import { pluginCmd } from './plugin.js'
+import { EXIT, Output } from '../../lib/output.js'
 
 /** One line per unit: containers running, plus disk and memory. */
 export function statusCmd(info: NodeInfo, out: Output): number {
@@ -85,8 +86,22 @@ export function checkCmd(info: NodeInfo, args: string[], out: Output): number {
     else if (st === 'OK' && verbose) out.ok(msg)
     else if (st === 'INFO' && verbose) out.info(`     ${msg}`)
   }
+  // Plugin checks (the report path above gets them from host_alerter.sh). Fast checks only.
+  pluginChecks(info, verbose, out)
   if (out.code() === EXIT.OK) out.ok('all checks passed (-v lists them)')
   return out.code()
+}
+
+/** Plugin checks into `out`: problems and their fixes always, ok lines only with -v. */
+export function pluginChecks(info: NodeInfo, verbose: boolean, out: Output, manifestDir?: string): void {
+  const tmp = new Output(() => {})
+  pluginCmd(info, ['--checks'], tmp, manifestDir)
+  let lastWasOk = false
+  for (const line of tmp.lines) {
+    const [kind, ...rest] = line.replace(/\x1b\[[0-9;]*m/g, '').split(/ +/)
+    const msg = rest.join(' ')
+    if (kind === 'ok') { lastWasOk = true; if (verbose) out.ok(msg) } else if (kind === 'warn') { lastWasOk = false; out.warn(msg) } else if (kind === 'fail') { lastWasOk = false; out.fail(msg) } else if (kind === '->' && !lastWasOk) out.next(msg)
+  }
 }
 
 /**
@@ -121,9 +136,10 @@ export function parseReportChecks(text: string, verbose: boolean): { level: 'fai
 }
 
 function checkFromReport(c: { script: string; env?: string }, verbose: boolean, out: Output): number {
-  const r = runWithEnv(c.script, ['--report'], c.env, { REPORT_OUTPUT: 'stdout', REPORT_FULL: 'true' })
+  // PLUGIN_DEEP=false: no slow plugin checks (pmg setup doctor) here; the cron report runs them.
+  const r = runWithEnv(c.script, ['--report'], c.env, { REPORT_OUTPUT: 'stdout', REPORT_FULL: 'true', PLUGIN_DEEP: 'false' })
   if (r.code !== 0) {
-    out.fail(`checks failed to run: ${r.err.trim().split('\n').pop() ?? `exit ${r.code}`}`)
+    out.fail(`checks failed to run: ${r.err.trim().split('\n').pop() || `exit ${r.code}`}`)
     return EXIT.FAIL
   }
   for (const line of parseReportChecks(r.out, verbose)) {
@@ -142,9 +158,9 @@ export function reportCmd(info: NodeInfo, args: string[], out: Output): number {
     out.fail('no host report: this machine has no host_alerter_report cron (plugin airstack/cron)')
     return EXIT.FAIL
   }
-  const r = runWithEnv(c.script, ['--report'], c.env, { REPORT_OUTPUT: 'stdout', REPORT_FULL: String(args.includes('--full')) })
+  const r = runWithEnv(c.script, ['--report'], c.env, { REPORT_OUTPUT: 'stdout', REPORT_FULL: String(args.includes('--full')), PLUGIN_DEEP: 'false' })
   if (r.code !== 0) {
-    out.fail(`report failed: ${r.err.trim().split('\n').pop() ?? `exit ${r.code}`}`)
+    out.fail(`report failed: ${r.err.trim().split('\n').pop() || `exit ${r.code}`}`)
     return EXIT.FAIL
   }
   out.info(r.out.trimEnd())

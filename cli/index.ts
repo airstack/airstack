@@ -64,7 +64,8 @@ const verb = VERBS.find((v) => v.name === verbName)
 if (!verb) {
   out.fail(`unknown verb: ${verbName}`)
   if (verbName === 'cf-tunnel' || verbName === 'backup' || verbName === 'tailscale') {
-    out.next(`airstack fleet plugin <machine> ${verbName} ${args.join(' ')}`.trimEnd())
+    const ref = { 'cf-tunnel': 'airstack/cloudflare', backup: 'airstack/backup', tailscale: 'airstack/tailscale' }[verbName]
+    out.next(`airstack fleet plugin <machine> ${ref} ${args.join(' ')}`.trimEnd())
   } else {
     out.next('airstack help')
   }

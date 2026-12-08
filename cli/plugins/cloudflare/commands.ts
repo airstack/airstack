@@ -192,7 +192,7 @@ export async function cmdListTunnels(ctx: PluginCommandContext) {
  * Create a new Cloudflare tunnel.
  */
 export async function cmdCreateTunnel(ctx: PluginCommandContext, name: string) {
-  if (!name) die('Usage: airstack fleet plugin <machine> cf-tunnel create-tunnel <name>')
+  if (!name) die('Usage: airstack fleet plugin <machine> airstack/cloudflare create-tunnel <name>')
   const cf = getCloudflareConfig(ctx)
   if (!cf.apiToken) die('plugins.cloudflare.apiToken is not set')
 
@@ -233,7 +233,7 @@ export async function cmdCreateTunnel(ctx: PluginCommandContext, name: string) {
  * Print usage help.
  */
 export function cmdHelp() {
-  console.log(`Usage: airstack fleet plugin <machine> cf-tunnel <command>
+  console.log(`Usage: airstack fleet plugin <machine> airstack/cloudflare <command>
 
 Commands:
   verify                      Validate the tunnel token; with an API token, list ingress routes

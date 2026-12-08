@@ -4,6 +4,20 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
 
 ## Unreleased
 
+- New built-in plugin `airstack/pmg` for [SafeDep pmg](https://github.com/safedep/pmg)
+  (docs/PMG.md). It checks that each user's pmg shims point to the installed pmg. A Homebrew
+  upgrade can delete the versioned path that the shims name, and then npm, pip, uv and the other
+  package managers exit 127. With `repair: true`, the 15-minute `host_alerter` run repairs the
+  shims (`pmg setup install` as the user). The daily report adds `pmg setup doctor` results.
+- New node verb `airstack machine plugin <ref> <command>`: node commands of built-in plugins.
+  `airstack machine plugin --checks` runs every plugin check. `host_alerter.sh` calls it (turn
+  it off with `PLUGIN_CHECKS: "false"`). Deploy writes each unit's plugin refs to its manifest
+  (`AIRSTACK_PLUGINS` in `/etc/airstack/stacks/<project>.env`).
+- `airstack fleet plugin <machine> <ref> [args]` names the plugin by its ref, for example
+  `airstack/cloudflare verify`. The old form `fleet plugin <machine> cf-tunnel verify` still works
+  with a warning (exit 0) when exactly one plugin has that command. When several plugins (or one
+  plugin in several units) have it, airstack now fails and lists them. Before, it ran the first
+  match. `--unit <name>` picks the unit.
 - `airstack secrets get <machine|_fleet> <NAME> [--copy]` prints one secret value (issue #30).
   stdout gets only the value. `--copy` puts it on the clipboard (macOS `pbcopy`) instead. It
   unlocks with the normal key sources and never writes a file. Exit 2 when the file or the name

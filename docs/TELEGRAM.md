@@ -105,3 +105,7 @@ no heartbeat unless you set the URL.
 `host_alerter` runs every 15 minutes and checks disk, memory, load, Docker and container health.
 It sends a message only when the state changes, and a recovery message when all checks pass again.
 `host_alerter_report` sends the daily summary.
+
+Both also run the checks of built-in plugins (`airstack machine plugin --checks`), for example
+`airstack/pmg` ([PMG.md](PMG.md)). The 15-minute run lets a plugin repair what its config allows.
+The daily report adds the slower checks. `PLUGIN_CHECKS: "false"` in a cron's `env:` turns this off.

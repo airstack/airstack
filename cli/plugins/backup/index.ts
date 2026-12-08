@@ -159,7 +159,7 @@ async function backupCommand(args: string[], ctx: PluginCommandContext): Promise
   const sub = args[0] || '--help'
 
   if (sub === '--help' || sub === '-h') {
-    console.log(`Usage: airstack fleet plugin <machine> backup <command>
+    console.log(`Usage: airstack fleet plugin <machine> airstack/backup <command>
 
 Commands:
   verify     Check backup health + list archives
@@ -244,7 +244,7 @@ Commands:
       process.exit(code)
     }
   } else {
-    console.error(`Unknown backup command: ${sub}. Run: airstack fleet plugin <machine> backup --help`)
+    console.error(`Unknown backup command: ${sub}. Run: airstack fleet plugin <machine> airstack/backup --help`)
     process.exit(1)
   }
 }

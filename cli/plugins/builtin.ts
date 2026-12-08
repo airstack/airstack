@@ -7,15 +7,18 @@
  * from the fleet repo at run time (lib/fleet-check.ts).
  */
 
-import type { Plugin } from '../types.js'
+import type { Plugin, PluginNodeModule } from '../types.js'
 import * as backup from './backup/index.js'
 import * as cliproxyapi from './cliproxyapi/index.js'
 import * as cloudflare from './cloudflare/index.js'
 import * as cron from './cron/index.js'
+import * as pmg from './pmg/index.js'
 import * as tailscale from './tailscale/index.js'
 
 export interface PluginModule {
   register: (config: unknown) => Plugin
+  /** Commands and checks that run on a node (airstack machine plugin). Built-ins only. */
+  node?: PluginNodeModule
 }
 
-export const BUILTIN_PLUGINS: Record<string, PluginModule> = { backup, cliproxyapi, cloudflare, cron, tailscale }
+export const BUILTIN_PLUGINS: Record<string, PluginModule> = { backup, cliproxyapi, cloudflare, cron, pmg, tailscale }

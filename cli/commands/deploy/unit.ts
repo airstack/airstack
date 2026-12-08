@@ -61,7 +61,8 @@ export async function deployUnit(fleet: Fleet, unit: DeployUnit, f: Flags, fleet
     phaseStatus: [],
     compose: { services: [], buildArgs: [], upArgs: f.force ? ['--force-recreate'] : [], profiles: [], skip: !hasServices },
     report: { data: {} },
-    manifest: { destination: '', entries: {} },
+    // AIRSTACK_PLUGINS: the refs this unit uses. `airstack machine plugin` reads it on the node.
+    manifest: { destination: '', entries: { AIRSTACK_PLUGINS: unit.pluginRefs.map((p) => p.ref).filter((r) => /^[\w./@-]+$/.test(r)).join(' ') } },
     registeredFiles: { scripts: { dirs: ['plugins', 'crons'], exclude: [] }, hostFiles: [] },
     stopAfter: (f.stage ? 'stage' : f.dryRun ? 'dry-run' : undefined) as DeployPhase | undefined,
     force: f.force,

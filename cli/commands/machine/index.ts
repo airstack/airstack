@@ -11,6 +11,7 @@ import { checkCmd, logsCmd, reportCmd, statusCmd } from './read.js'
 import { configCmd } from './config.js'
 import { driftCmd, historyCmd, recordDeployCmd, snapshotCmd } from './history.js'
 import { applyCmd, restartCmd, rollbackCmd } from './repair.js'
+import { pluginCmd } from './plugin.js'
 
 export const MACHINE_USAGE = `Usage: airstack machine <command>
 
@@ -28,6 +29,7 @@ Repair (change the machine):
   apply <unit>                   save box edits, then docker compose up -d
   restart <unit> [service]       docker compose restart
   rollback <unit> [<rev>]        restore managed files (default: the last deploy), then up -d
+  plugin [<ref> <command>]       plugin commands, e.g. plugin airstack/pmg check (check reads; repair changes)
 
 Units: "machine" for the machine unit, else the stack instance name.
 Non-root users need sudo, or membership in the ${ADMIN_GROUP} group.`
@@ -47,6 +49,7 @@ const COMMANDS: Record<string, Handler> = {
   rollback: rollbackCmd,
   drift: driftCmd,
   'record-deploy': recordDeployCmd,
+  plugin: (i, a, o) => pluginCmd(i, a, o),
 }
 
 export function machineCommand(args: string[], out: Output): number {

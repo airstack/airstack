@@ -1,6 +1,8 @@
 // cli/types.ts
 
 import type { RedactRule } from './lib/redact/rules.js'
+import type { Output } from './lib/output.js'
+import type { NodeInfo, NodeUnit } from './node/units.js'
 
 // ── Config Types ────────────────────────────────────────────────────────────
 
@@ -219,6 +221,40 @@ export interface PluginCommandContext {
 export interface PluginCommand {
   description: string
   run: (args: string[], ctx: PluginCommandContext) => Promise<void>
+}
+
+// ── Node commands (airstack machine plugin) ─────────────────────────────────
+// Only built-in plugins have them: `airstack machine` runs as root, so it never loads plugin code
+// from the fleet or from a unit dir (those dirs are not root-only).
+
+export interface NodeCommandContext {
+  info: NodeInfo
+  /** The unit that lists the plugin in its manifest (AIRSTACK_PLUGINS). */
+  unit: NodeUnit
+  /** That unit's manifest (/etc/airstack/stacks/<project>.env): root-owned, written by deploy. */
+  manifest: Record<string, string>
+  out: Output
+}
+
+export interface NodeCommand {
+  description: string
+  /** Returns the exit code (EXIT.*). */
+  run: (args: string[], ctx: NodeCommandContext) => number
+}
+
+export interface NodeCheckOptions {
+  /** The 15-minute alerter run: repair what the plugin config allows (e.g. pmg repair: true). */
+  autoRepair: boolean
+  /** The daily report: slower checks too (e.g. pmg setup doctor). */
+  deep: boolean
+}
+
+/** A plugin's part of `airstack machine plugin --checks`: ok / warn / fail lines (and -> fixes) on ctx.out. */
+export type NodeCheck = (ctx: NodeCommandContext, opts: NodeCheckOptions) => void
+
+export interface PluginNodeModule {
+  commands?: Record<string, NodeCommand>
+  check?: NodeCheck
 }
 
 export interface ComposeService {
