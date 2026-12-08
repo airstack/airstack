@@ -2,7 +2,7 @@
 //
 //   host.ssh.authorizedKeys:
 //     deployuser:
-//       - key: ssh-ed25519 AAAA... devops1
+//       - key: ssh-ed25519 AAAA... build-1
 //         from: [100.64.0.10]        # sshd from= (addresses, CIDRs, host patterns)
 //         options: [restrict]        # optional authorized_keys flags
 //

@@ -21,6 +21,8 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
   address. If a trustedProxies list or a firewall rule names 10.200.0.100, update it to the new
   address. Or change `host.dockerSubnet` to `10.200.0.0/24`, which also recreates the shared network.
   `fleet check` fails when the subnet has no host 100 (smaller than /25).
+- Host security: SSH keys from `host.ssh.authorizedKeys` (`/etc/airstack/ssh-keys/<user>`) no
+  longer warn "has SSH keys but is not the SSH admin". Keys in a user's own `~/.ssh` still warn.
 
 ## 0.1.0
 

@@ -71,8 +71,9 @@ describe('host_security.sh --logins', () => {
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-  const manifest = (access: AccessConfig) => {
-    const e = accessManifest(host(access))
+  const manifest = (access: AccessConfig) => manifestFor(host(access))
+  const manifestFor = (h: ReturnType<typeof host>) => {
+    const e = accessManifest(h)
     writeFileSync(join(man, 'airstack.env'), Object.entries(e).map(([k, v]) => `${k}=${v}`).join('\n') + '\n')
   }
   const run = () => {
@@ -139,6 +140,30 @@ describe('host_security.sh --logins', () => {
     expect(p).toContain('WARN|logins:accounts|undeclared privileged account ubuntu: sudo ALL, SSH keys (declare it in host.accounts)')
     expect(p).toContain('WARN|logins:accounts|undeclared privileged account cibroker-admin: docker (systemd) (declare it in host.accounts)')
     expect(p).toContain('WARN|logins:accounts|deployuser has sudo /usr/local/bin/airstack /usr/local/sbin/ci-broker-runnerctl, expected /usr/local/bin/airstack')
+  })
+
+  it('keys from host.ssh.authorizedKeys (managed file) do not WARN; keys in the home folder do', () => {
+    const h = { ...host(ACCESS), users: { ...host(ACCESS).users, dev: ['deployuser', 'ubuntu'] } }
+    const warn = 'WARN|logins:accounts|ubuntu has SSH keys but is not the SSH admin'
+    manifestFor(h)
+    writeFileSync(join(fix, 'keys_users'), 'adminroot\nubuntu managed\n')
+    writeFileSync(join(fix, 'sshd_T.ubuntu'), 'port 222\nauthorizedkeysfile /etc/airstack/ssh-keys/%u\n')
+    expect(problems(run())).not.toContain(warn)
+    // Managed file, but sshd no longer reads it (the Match file is gone): home keys are live again.
+    writeFileSync(join(fix, 'sshd_T.ubuntu'), 'port 222\nauthorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2\n')
+    expect(problems(run())).toContain(warn)
+    writeFileSync(join(fix, 'keys_users'), 'adminroot\nubuntu\n')
+    expect(problems(run())).toContain(warn)
+  })
+
+  it('an undeclared user with managed keys names them; a console user with managed keys still WARNs', () => {
+    writeFileSync(join(fix, 'sudoers'), MACHINE.sudoers + 'ubuntu ALL=(ALL) NOPASSWD:ALL\n')
+    writeFileSync(join(fix, 'keys_users'), 'adminroot\nubuntu managed\nkvmroot managed\n')
+    for (const u of ['ubuntu', 'kvmroot']) writeFileSync(join(fix, `sshd_T.${u}`), 'authorizedkeysfile /etc/airstack/ssh-keys/%u\n')
+    manifest({ ...ACCESS, accounts: {} })
+    const p = problems(run())
+    expect(p).toContain('WARN|logins:accounts|undeclared privileged account ubuntu: sudo ALL, SSH keys (host.ssh.authorizedKeys) (declare it in host.accounts)')
+    expect(p.find((l) => l.startsWith('WARN|logins:console|'))).toMatch(/has SSH keys/)
   })
 
   it('a dev user in the docker group WARNs', () => {

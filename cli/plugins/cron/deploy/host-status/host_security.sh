@@ -247,6 +247,13 @@ blen() { local LC_ALL=C; printf '%s' "${#1}"; }
 
 ufw_status() { cached ufw_status 10 ufw status verbose; }
 sshd_t() { cached sshd_T 10 sshd -T; }
+# True when sshd reads only /etc/airstack/ssh-keys/<user> for this user (host.ssh.authorizedKeys).
+sshd_reads_managed() {
+  local ak
+  if [[ -n "$FIX" ]]; then ak=$(awk 'tolower($1) == "authorizedkeysfile" { $1 = ""; sub(/^ /, ""); print }' "$FIX/sshd_T.$1" 2>/dev/null)
+  else ak=$(sshd -T -C "user=$1,host=localhost,addr=127.0.0.1" 2>/dev/null | awk 'tolower($1) == "authorizedkeysfile" { $1 = ""; sub(/^ /, ""); print }'); fi
+  [[ "$ak" == "/etc/airstack/ssh-keys/%u" ]]
+}
 ss_listen() { cached ss_listen 5 ss -tlnH; }
 ss_est() { cached ss_est 5 ss -tnpH state established; }
 journal_ssh() { cached journal_ssh 15 journalctl -q --no-pager -u ssh -u sshd --since "24 hours ago"; }
@@ -1022,13 +1029,21 @@ privileged_facts() {
       printf '%s\tdocker\tsystemd\n' "${u:-root}"
     fi
   done
-  # accounts with SSH keys
-  if [[ -n "$FIX" ]]; then [[ -f "$FIX/keys_users" ]] && sed '/^$/d; s/$/\tkeys\tyes/' "$FIX/keys_users"
+  # accounts with SSH keys: "managed" = /etc/airstack/ssh-keys/<user> (root-owned, written from
+  # host.ssh.authorizedKeys) AND sshd reads only that file for the user (sshd -T -C), so home keys
+  # are ignored; "yes" = keys sshd may accept from ~/.ssh/authorized_keys.
+  # Fixture: keys_users lines are "<user>" or "<user> managed"; sshd_T.<user> = sshd -T -C for that user.
+  if [[ -n "$FIX" ]]; then
+    [[ -f "$FIX/keys_users" ]] && while read -r u kind; do
+      [[ -n "$u" ]] || continue
+      if [[ "$kind" == managed ]] && sshd_reads_managed "$u"; then printf '%s\tkeys\tmanaged\n' "$u"; else printf '%s\tkeys\tyes\n' "$u"; fi
+    done < "$FIX/keys_users"
   else
     awk -F: '$3 == 0 || ($3 >= 1000 && $3 < 65534) { print $1 "\t" $6 }' "$pw" 2>/dev/null | while IFS=$'\t' read -r u f; do
-      for k in "$f/.ssh/authorized_keys" "/etc/airstack/ssh-keys/$u"; do
-        if [[ -s "$k" ]] && grep -qv '^[[:space:]]*\(#\|$\)' "$k" 2>/dev/null; then printf '%s\tkeys\tyes\n' "$u"; break; fi
-      done
+      local k=/etc/airstack/ssh-keys/$u
+      if [[ -s "$k" ]] && grep -qv '^[[:space:]]*\(#\|$\)' "$k" 2>/dev/null && sshd_reads_managed "$u"; then printf '%s\tkeys\tmanaged\n' "$u"; continue; fi
+      k=$f/.ssh/authorized_keys
+      if [[ -s "$k" ]] && grep -qv '^[[:space:]]*\(#\|$\)' "$k" 2>/dev/null; then printf '%s\tkeys\tyes\n' "$u"; fi
     done
   fi
   return 0
@@ -1111,7 +1126,7 @@ check_logins() {
     { u = $1; seen[u] = 1
       if ($2 == "sudo") { if ($3 == "all") gsudo[u] = "all"; else if (gsudo[u] != "all") gsudo[u] = gsudo[u] "|" $3 }
       if ($2 == "docker") gdock[u] = (gdock[u] == "" ? $3 : gdock[u] "+" $3)
-      if ($2 == "keys") gkeys[u] = 1 }
+      if ($2 == "keys") { if ($3 == "managed") mkeys[u] = 1; else gkeys[u] = 1 } }
     function norm(s,   n, a, i, out, k) {
       if (s == "all" || s == "any") return s
       n = split(s, a, "|"); delete uniq
@@ -1130,13 +1145,14 @@ check_logins() {
       if (gsudo[u] != "") d = d "sudo " (gsudo[u] == "all" ? "ALL" : norm(gsudo[u]))
       if (gdock[u] != "") d = d (d == "" ? "" : ", ") "docker (" gdock[u] ")"
       if (gkeys[u]) d = d (d == "" ? "" : ", ") "SSH keys"
+      else if (mkeys[u]) d = d (d == "" ? "" : ", ") "SSH keys (host.ssh.authorizedKeys)"
       return d
     }
     END {
       for (u in seen) {
         if (u == "root") continue
         if (!(u in known)) {
-          if (gkeys[u] && gsudo[u] == "" && gdock[u] == "" && u == sshu) continue
+          if ((gkeys[u] || mkeys[u]) && gsudo[u] == "" && gdock[u] == "" && u == sshu) continue
           printf "WARN\tundeclared privileged account %s: %s (declare it in host.accounts)\n", u, desc(u); continue
         }
         if (wsudo[u] != "any" && gsudo[u] != "") {
