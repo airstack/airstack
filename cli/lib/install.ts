@@ -59,7 +59,7 @@ export async function pickConnection(m: Machine, config: Config, timeoutSec = 6)
 export interface InstallResult { ok: boolean; note: string }
 
 export async function runInstall(
-  fleet: Fleet, m: Machine, unit: DeployUnit, opts: { step?: string; finalize?: boolean; undo?: boolean }, out: Output,
+  fleet: Fleet, m: Machine, unit: DeployUnit, opts: { step?: string; finalize?: boolean; undo?: boolean; force?: boolean }, out: Output,
 ): Promise<InstallResult> {
   const name = m.name
   const s = m.host.ssh
@@ -73,7 +73,8 @@ export async function runInstall(
         projectRoot: m.dir ?? fleet.root,
         sharedPaths: [fleet.root, CORE_ROOT],
         persistSecret: (k, v) => upsertSecret(fleet.root, name, k, v),
-        flags: { finalize, undo: opts.undo, quiet: !opts.step },
+        // --force reaches only --step lockdown (it skips lockdown's checks); elsewhere it means the drift guard.
+        flags: { finalize, undo: opts.undo, force: step === 'lockdown' && opts.step === 'lockdown' && !!opts.force, quiet: !opts.step },
       })
       out.ok(`${name}: setup ${step}${finalize ? ' --finalize' : ''}`)
       return true
@@ -86,6 +87,7 @@ export async function runInstall(
     const c = await pickConnection(m, unit.config)
     if (!c) {
       out.fail(`${name}: no SSH connection works (tried ${s.user}@:${s.port}, ${s.user}@:${s.bootstrapPort}, ${s.bootstrapUser}@:${s.bootstrapPort})`)
+      if (s.expose === 'tailscale') out.next(`host.ssh.expose is tailscale, so airstack dials ${s.tailscaleHost}. A fresh box is not on the tailnet yet: install with expose: public first (docs/cli/deploy.md, Lockdown over Tailscale)`)
     }
     return c
   }

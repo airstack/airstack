@@ -14,7 +14,7 @@
  *
  * Failures throw SetupFailed (no process.exit), so a multi-machine run can report and continue.
  */
-import { createRemoteExecutor } from '../lib/ssh.js'
+import { createRemoteExecutor, sshAddress } from '../lib/ssh.js'
 import { fail, type SetupContext, type SetupOptions } from './context.js'
 import { cmdBase, cmdHarden } from './base-harden.js'
 import { cmdReboot } from './reboot.js'
@@ -35,7 +35,7 @@ export async function runVpsSetup(step: SetupStep, opts: SetupOptions): Promise<
     finalize: !!f.finalize, sysbox: !!f.sysbox, undo: !!f.undo, force: !!f.force, noLockRoot: !!f.noLockRoot,
     quiet: !!f.quiet, distro: f.distro,
   }
-  const ssh = { host: config.host.ip, port: config.host.sshPort, user: config.host.sshUser, keyPath: config.host.sshKey }
+  const ssh = { host: sshAddress(config.host), port: config.host.sshPort, user: config.host.sshUser, keyPath: config.host.sshKey }
   if (!ssh.host) fail('No machine address: set host.ip in the machine file.')
   const ctx: SetupContext = {
     config, projectRoot: opts.projectRoot, sharedPaths: opts.sharedPaths, flags, ssh,

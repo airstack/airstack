@@ -137,6 +137,19 @@ describe('machine loading', () => {
     expect(check('10.200.0.0/26')).toBe('')
   })
 
+  it('host.ssh.expose: only public, tunnel or tailscale; tailscale needs tailscaleHost', () => {
+    const base = 'machine: ops2\nroot: /srv/airstack\nhost: { ip: 203.0.113.20, console: false, swap: none, dockerSubnet: 10.200.0.0/24, users: { sudo: adminroot, stack: stackroot }, ssh: { port: 222'
+    const issues = (ssh: string) => {
+      write('machines/ops2/machine.yaml', `${base}${ssh} } }\n`)
+      return loadMachine(loadFleet(root), 'ops2')
+    }
+    expect(fails(issues(', expose: tailnet').issues).join()).toMatch(/host.ssh.expose: 'tailnet' is not valid/)
+    expect(fails(issues(', expose: tailscale').issues).join()).toMatch(/host.ssh.tailscaleHost: required with expose: tailscale/)
+    const m = issues(', expose: tailscale, tailscaleHost: 100.64.0.7')
+    expect(fails(m.issues)).toEqual([])
+    expect(m.host.ssh).toMatchObject({ expose: 'tailscale', tailscaleHost: '100.64.0.7' })
+  })
+
   it('machine key must match the file name', () => {
     write('machines/ops2/machine.yaml', 'machine: ops3\nhost: { ip: 203.0.113.20 }\n')
     expect(fails(loadMachine(loadFleet(root), 'ops2').issues).join()).toMatch(/must equal the file name 'ops2'/)

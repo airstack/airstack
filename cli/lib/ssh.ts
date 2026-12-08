@@ -28,11 +28,16 @@ export function userHost(ssh: SSHConfig): string {
   return `${ssh.user}@${connectHost(ssh)}`
 }
 
+/** The address airstack dials: the tailnet address with expose: tailscale, else host.ip. */
+export function sshAddress(host: HostConfig): string {
+  return host.sshExpose === 'tailscale' && host.sshTailscaleHost ? host.sshTailscaleHost : host.ip
+}
+
 /** Build an SSHConfig from host config, selecting tunnel mode when sshExpose === 'tunnel'. */
 export function sshConfigFromHost(host: HostConfig): SSHConfig {
   const viaTunnel = host.sshExpose === 'tunnel'
   return {
-    host: host.ip,
+    host: sshAddress(host),
     port: host.sshPort,
     user: host.sshUser,
     keyPath: host.sshKey,

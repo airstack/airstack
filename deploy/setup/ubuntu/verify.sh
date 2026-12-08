@@ -104,7 +104,16 @@ else
   fail "UFW not active"
 fi
 
-if ufw status | grep -qE "^${SSH_PORT}/tcp\s+ALLOW"; then
+if [ "${SSH_EXPOSE:-public}" = tailscale ]; then
+  if ufw status | grep -qE "^${SSH_PORT}/tcp\s+on tailscale0\s+ALLOW"; then
+    pass "Port ${SSH_PORT} allowed on tailscale0"
+  else
+    fail "Port ${SSH_PORT} not allowed on tailscale0 (host.ssh.expose: tailscale)"
+  fi
+  if ufw status | grep -qE "^${SSH_PORT}/tcp(\s+\(v6\))?\s+ALLOW"; then
+    warn "Port ${SSH_PORT} is also open to the internet (expose: tailscale). Run: airstack deploy <machine> --install --step lockdown"
+  fi
+elif ufw status | grep -qE "^${SSH_PORT}/tcp\s+ALLOW"; then
   pass "Port ${SSH_PORT} allowed"
 else
   fail "Port ${SSH_PORT} not allowed in UFW"

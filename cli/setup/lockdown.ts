@@ -1,7 +1,10 @@
-// Step `lockdown`: close (or reopen with --undo) external SSH so SSH goes through the Cloudflare tunnel.
+// Step `lockdown`: close (or reopen with --undo) external SSH so SSH goes through the Cloudflare tunnel,
+// or (host.ssh.expose: tailscale) only over the tailnet: see lockdown-tailscale.ts.
 
 import { testSSHConnection } from '../lib/remote-script.js'
 import { fail, type SetupContext } from './context.js'
+import { lockdownTailscale } from './lockdown-tailscale.js'
+import { subnetHost } from '../lib/fleet/subnet.js'
 
 // ── lockdown ──────────────────────────────────────────────────────────────────
 // Close (or reopen with --undo) the external SSH port so SSH is reachable only
@@ -9,10 +12,13 @@ import { fail, type SetupContext } from './context.js'
 // this moment) and reconfigures UFW. Requires host.sshExpose: tunnel.
 
 export async function cmdLockdown(ctx: SetupContext) {
+  if (ctx.config.host.sshExpose === 'tailscale') return lockdownTailscale(ctx)
   const { config, flags, ssh, remote } = ctx
   const undo = flags.undo
   const port = config.host.sshHardenedPort || config.host.sshPort
-  const dockerSubnet = String((config.stack as Record<string, unknown>).dockerSubnet || '10.200.0.0/24')
+  // host.dockerSubnet is required (fleet check); no fallback. The tunnel reaches SSH at its gateway (.1).
+  const dockerSubnet = String((config.stack as Record<string, unknown>).dockerSubnet || '')
+  const gateway = dockerSubnet ? subnetHost(dockerSubnet, 1) : ''
 
   console.log(`\n\x1b[1mSSH Lockdown${undo ? ' (UNDO — reopen)' : ''}\x1b[0m`)
   console.log(`  Target: ${ssh.user}@${ssh.host}:${ssh.port}`)
@@ -28,8 +34,8 @@ export async function cmdLockdown(ctx: SetupContext) {
   }
 
   if (config.host.sshExpose !== 'tunnel') {
-    console.error(`\n\x1b[31mhost.ssh.expose is not 'tunnel'.\x1b[0m`)
-    fail(`Set host.ssh.expose: tunnel in the machine file before lockdown. Then airstack connects through cloudflared.`)
+    console.error(`\n\x1b[31mhost.ssh.expose is not 'tunnel' or 'tailscale'.\x1b[0m`)
+    fail(`Set host.ssh.expose: tunnel (Cloudflare) or tailscale in the machine file before lockdown.`)
   }
   if (!config.host.sshTunnelHostname) {
     console.error(`\n\x1b[31mhost.ssh.tunnelHostname is not set.\x1b[0m`)
@@ -51,7 +57,7 @@ export async function cmdLockdown(ctx: SetupContext) {
     console.error(`\n\x1b[31mSSH through the tunnel does NOT work yet.\x1b[0m`)
     console.error(`Set up the tunnel route first, then try again (--force skips this check):`)
     console.error(`  1. Deploy so cloudflared is running: airstack deploy <machine>`)
-    console.error(`  2. Add a tunnel ingress rule: ssh://10.200.0.1:${port} for hostname ${config.host.sshTunnelHostname}`)
+    console.error(`  2. Add a tunnel ingress rule: ssh://${gateway || '<docker gateway>'}:${port} for hostname ${config.host.sshTunnelHostname}`)
     console.error(`  3. Add a Cloudflare Access (self-hosted) app for that hostname`)
     console.error(`  4. Authenticate locally once: cloudflared access ssh-config --hostname ${config.host.sshTunnelHostname}`)
     if (!flags.force) fail('SSH through the tunnel does not work. Lockdown stopped; external SSH stays open (--force skips this check).')
@@ -60,6 +66,7 @@ export async function cmdLockdown(ctx: SetupContext) {
     console.log(`  \x1b[32mSSH through the tunnel works.\x1b[0m`)
   }
 
+  if (!dockerSubnet) fail('host.dockerSubnet is not set. Set it in the machine file (airstack fleet check).')
   console.log(`\nAllowing the Docker subnet (${dockerSubnet}) to reach SSH port ${port}...`)
   await remote.run(`sudo ufw allow from ${dockerSubnet} to any port ${port} proto tcp`)
 

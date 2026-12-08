@@ -66,6 +66,11 @@ function paths(fleet: Fleet, machine: Machine, unit: string) {
   }
 }
 
+function consoleState(c: Machine['host']['access']['console']): LegacyHost['consoleState'] {
+  if (c.kind === 'managed') return c.verified ? 'verified' : 'unverified'
+  return c.kind
+}
+
 function legacyHost(machine: Machine, runUser: string): LegacyHost {
   const h = machine.host
   return {
@@ -86,6 +91,8 @@ function legacyHost(machine: Machine, runUser: string): LegacyHost {
     sshBootstrapPort: h.ssh.bootstrapPort,
     sshExpose: h.ssh.expose,
     sshTunnelHostname: h.ssh.tunnelHostname,
+    sshTailscaleHost: h.ssh.tailscaleHost,
+    consoleState: consoleState(h.access.console),
     swap: h.swap,
   }
 }

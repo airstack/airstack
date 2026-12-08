@@ -5,7 +5,9 @@
 // Kept: values derived from other keys or the machine name, connection-only values for a fresh box.
 
 import type { Plain } from '../merge.js'
-import type { HostConfig } from './types.js'
+import type { HostConfig, SshExpose } from './types.js'
+
+export const SSH_EXPOSE: SshExpose[] = ['public', 'tunnel', 'tailscale']
 
 export function normalizeHost(h: Plain, machine: string): HostConfig {
   const ssh = (h.ssh ?? {}) as Plain
@@ -24,8 +26,10 @@ export function normalizeHost(h: Plain, machine: string): HostConfig {
       hardenedPort: port,
       bootstrapPort: Number(ssh.bootstrapPort ?? 22),
       bootstrapUser: String(ssh.bootstrapUser ?? 'root'),
-      expose: String(ssh.expose ?? 'public') === 'tunnel' ? 'tunnel' : 'public',
+      // machine.ts fails on any other value; 'public' only stands in so later code has a valid value.
+      expose: SSH_EXPOSE.includes(String(ssh.expose ?? 'public') as SshExpose) ? (String(ssh.expose ?? 'public') as SshExpose) : 'public',
       tunnelHostname: String(ssh.tunnelHostname ?? ''),
+      tailscaleHost: String(ssh.tailscaleHost ?? ''),
     },
     users: {
       sudo,
