@@ -18,8 +18,8 @@ set -euo pipefail
 #   SWAP_SIZE            Swap file size from host.swap (8G, 512M), or none. Empty = no swap file.
 #   FINALIZE             If "true", run phase 2 (close the bootstrap port)
 #   SSH_BOOTSTRAP_PORT   Port of the fresh machine (default: 22)
-#   SSH_EXPOSE           host.ssh.expose. tailscale = allow SSH on tailscale0 only, never publicly
-#                        (a re-run must not undo the lockdown)
+#   SSH_EXPOSE           host.ssh.expose. tailscale = when lockdown already closed the public SSH port,
+#                        keep it closed (a re-run must not undo the lockdown). harden never closes it.
 #
 # Output: SETUP_HARDEN_OK or SETUP_HARDEN_FINALIZE_OK
 
@@ -99,11 +99,17 @@ echo "==> Configuring UFW firewall..."
 ufw default deny incoming
 ufw default allow outgoing
 
-if [ "${SSH_EXPOSE:-public}" = tailscale ]; then
-  # Locked down to the tailnet (airstack lockdown): keep it that way.
-  ufw allow in on tailscale0 to any port "${SSH_HARDENED_PORT}" proto tcp comment 'airstack ssh (tailscale)'
+# Only lockdown closes the public SSH port (with its checks and rescue timer). With expose: tailscale,
+# harden keeps a box that lockdown already closed closed, and otherwise adds the public rules as usual.
+locked_to_tailnet() {
+  [ "${SSH_EXPOSE:-public}" = tailscale ] || return 1
+  st=$(ufw status 2>/dev/null) || return 1
+  printf '%s\n' "$st" | grep -qE "^${SSH_HARDENED_PORT}/tcp[[:space:]]+on tailscale0[[:space:]]+ALLOW" || return 1
+  ! printf '%s\n' "$st" | grep -qE "^${SSH_HARDENED_PORT}/tcp([[:space:]]+\(v6\))?[[:space:]]+(ALLOW|LIMIT)"
+}
+if locked_to_tailnet; then
   ufw --force enable
-  echo "  UFW active: SSH port ${SSH_HARDENED_PORT} allowed on tailscale0 only (host.ssh.expose: tailscale)"
+  echo "  UFW active: SSH port ${SSH_HARDENED_PORT} stays on tailscale0 only (closed by lockdown; host.ssh.expose: tailscale)"
 else
   # Keep the bootstrap port during the transition, and add the hardened port
   ufw allow "${BOOT_PORT}/tcp"

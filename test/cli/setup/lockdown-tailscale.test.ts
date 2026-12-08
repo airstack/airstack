@@ -26,13 +26,13 @@ function fakeBox(opts: { status?: string; ufwActive?: boolean; divert?: boolean;
     if (cmd.includes('tailscale status --json')) return ok(opts.status ?? status())
     if (cmd === 'sudo ufw status') return ok(ufw())
     if (cmd.includes('iptables -C INPUT -j ts-input')) return ok(opts.divert ? 'divert\n' : 'nodivert\n')
-    if (cmd.includes('command -v systemd-run')) return ok('ok\n')
+    if (cmd.includes('command -v systemctl')) return ok('ok\n')
     if (cmd.includes('ufw allow in on tailscale0')) {
       if (opts.denyTailnetRule) return { stdout: '', stderr: 'ERROR: bad rule', exitCode: 1 }
       st.tailnet = true; return ok()
     }
     if (cmd.includes('sudo tee /etc/systemd/system/')) { st.units.push(cmd); return ok() }
-    if (cmd.includes(`enable --now ${RESCUE_UNIT}.timer`)) { st.timer = !opts.timerWontStart; return ok() }
+    if (cmd.includes(`restart ${RESCUE_UNIT}.timer`)) { st.timer = !opts.timerWontStart; return ok() }
     if (cmd.includes(`disable --now ${RESCUE_UNIT}.timer`)) { st.timer = false; return ok() }
     if (cmd.startsWith('systemctl is-active')) return ok(st.timer ? 'active\nenabled\n' : 'inactive\ndisabled\n')
     const del = cmd.match(/ufw delete allow (\d+)\/tcp/)
@@ -73,8 +73,8 @@ describe('lockdown over tailscale', () => {
     expect(box.st.timer).toBe(false)
     expect(deps.calls).toEqual([TS_IP, TS_IP])
     const i = (re: RegExp) => box.st.log.findIndex((c) => re.test(c))
-    expect(i(/allow in on tailscale0/)).toBeLessThan(i(/enable --now/))
-    expect(i(/enable --now/)).toBeLessThan(i(/ufw delete allow 222/))
+    expect(i(/allow in on tailscale0/)).toBeLessThan(i(/restart airstack-ssh-rescue/))
+    expect(i(/restart airstack-ssh-rescue/)).toBeLessThan(i(/ufw delete allow 222/))
     expect(box.st.log.slice(i(/ufw delete allow 222/)).some((c) => c.includes(`disable --now ${RESCUE_UNIT}.timer`))).toBe(true)
     expect(box.st.units).toHaveLength(2)
   })
@@ -99,7 +99,7 @@ describe('lockdown over tailscale', () => {
     if (host.sshTailscaleHost) ctx.ssh.host = host.sshTailscaleHost
     await expect(lockdownTailscale(ctx, { testSSH: async () => true, log: (l) => lines.push(l) })).rejects.toThrow(SetupFailed)
     expect(lines.join('\n')).toMatch(msg)
-    expect(box.st.log.some((c) => /ufw (allow|delete)|enable --now|sudo tee/.test(c))).toBe(false)
+    expect(box.st.log.some((c) => /ufw (allow|delete)|systemctl (enable|restart)|sudo tee/.test(c))).toBe(false)
   })
 
   it('changes nothing when SSH over the tailnet does not work now', async () => {
@@ -113,6 +113,15 @@ describe('lockdown over tailscale', () => {
     await expect(lockdownTailscale(ctxFor(box), sshAnswers(true, true))).rejects.toThrow(/allow SSH on tailscale0/)
     expect(box.st.public.has('222')).toBe(true)
     expect(box.st.timer).toBe(false)
+  })
+
+  it('never removes a rescue timer when the tailnet test fails, even with --force', async () => {
+    const box = fakeBox()
+    await expect(lockdownTailscale(ctxFor(box), sshAnswers(true, false))).rejects.toThrow(/rescue timer reopens/)
+    expect(box.st.timer).toBe(true)
+    await expect(lockdownTailscale(ctxFor(box, {}, { force: true }), sshAnswers(false))).rejects.toThrow(/leaves any rescue timer in place/)
+    expect(box.st.timer).toBe(true)
+    expect(box.st.log.some((c) => c.includes('disable --now'))).toBe(false)
   })
 
   it('closes nothing when the rescue timer does not start', async () => {
@@ -142,7 +151,7 @@ describe('lockdown over tailscale', () => {
     await lockdownTailscale(ctxFor(box), sshAnswers(true, true))
     const before = box.st.log.length
     await lockdownTailscale(ctxFor(box), sshAnswers(true))
-    expect(box.st.log.slice(before).some((c) => /enable --now|ufw delete|allow in on/.test(c))).toBe(false)
+    expect(box.st.log.slice(before).some((c) => /systemctl (enable|restart)|ufw delete|allow in on/.test(c))).toBe(false)
   })
 
   it('--undo reopens the public port and keeps the tailscale0 rule', async () => {

@@ -138,11 +138,13 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
   if (divert.stdout.trim() === 'divert') {
     log(`  warn tailscale netfilter mode lets tailnet traffic skip UFW. Lockdown still works. To fix: airstack deploy <machine> --install --step tailscale`)
   }
-  const timerOk = await remote.run('command -v systemd-run >/dev/null && echo ok')
-  if (timerOk.stdout.trim() !== 'ok') blockers.push('systemd-run is missing, so airstack cannot start the rescue timer')
+  const timerOk = await remote.run('command -v systemctl >/dev/null && echo ok')
+  if (timerOk.stdout.trim() !== 'ok') blockers.push('systemctl is missing, so airstack cannot install the rescue timer')
 
   log('Testing a new SSH connection over the tailnet...')
-  if (!(await deps.testSSH(tailnetSSH, 15))) blockers.push(`a new SSH connection to ${ssh.user}@${tsHost}:${port} fails`)
+  // The rescue timer is removed ONLY after a new tailnet connection worked in this run. --force never changes that.
+  const tailnetWorks = await deps.testSSH(tailnetSSH, 15)
+  if (!tailnetWorks) blockers.push(`a new SSH connection to ${ssh.user}@${tsHost}:${port} fails`)
   else log(`  ok   SSH over the tailnet works`)
 
   if (blockers.length) {
@@ -153,6 +155,7 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
 
   const already = publicRules(ufw.stdout, port).length === 0 && publicRules(ufw.stdout, boot).length === 0 && hasTailnetRule(ufw.stdout, port)
   if (already) {
+    if (!tailnetWorks) fail(`public SSH is closed and a new SSH connection over the tailnet fails. airstack leaves any rescue timer in place. Check tailscale, or use the provider console: sudo ufw allow ${port}/tcp`)
     await remote.run(REMOVE_RESCUE)
     log(`ok   already locked down: port ${port} is allowed only on tailscale0`)
     return
@@ -162,15 +165,14 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
   await mustRun(ctx, `sudo ufw allow in on tailscale0 to any port ${port} proto tcp comment '${RULE_COMMENT}'`, 'allow SSH on tailscale0')
 
   // ── 3. Rescue timer: reopens the public port unless step 5 stops it ─────────
-  await remote.run(REMOVE_RESCUE)
+  // Overwrite and restart: never remove an old rescue first (an earlier run may depend on it).
   const units = rescueUnits(port)
   await mustRun(ctx, `sudo tee ${UNIT_DIR}/${RESCUE_UNIT}.service >/dev/null`, 'write the rescue service', units.service)
   await mustRun(ctx, `sudo tee ${UNIT_DIR}/${RESCUE_UNIT}.timer >/dev/null`, 'write the rescue timer', units.timer)
-  await mustRun(ctx, `sudo systemctl daemon-reload && sudo systemctl enable --now ${RESCUE_UNIT}.timer`, 'start the rescue timer')
+  await mustRun(ctx, `sudo systemctl daemon-reload && sudo systemctl enable ${RESCUE_UNIT}.timer && sudo systemctl restart ${RESCUE_UNIT}.timer`, 'start the rescue timer')
   const armed = await remote.run(`systemctl is-active ${RESCUE_UNIT}.timer; systemctl is-enabled ${RESCUE_UNIT}.timer; true`)
   if (armed.stdout.split('\n').map((s) => s.trim()).filter(Boolean).join(' ') !== 'active enabled') {
-    await remote.run(REMOVE_RESCUE)
-    fail(`the rescue timer did not start (${armed.stdout.trim().replace(/\n/g, ' ')}). Nothing closed: public port ${port} stays open.`)
+    fail(`the rescue timer did not start (${armed.stdout.trim().replace(/\n/g, ' ')}). Lockdown stopped before it closed anything in this run.`)
   }
   log(`  ok   rescue timer: reopens public port ${port} in ${RESCUE_MIN} min (also after a reboot) unless lockdown finishes`)
 
@@ -189,6 +191,10 @@ export async function lockdownTailscale(ctx: SetupContext, deps: LockdownDeps = 
   await remote.run(REMOVE_RESCUE)
   const gone = await remote.run(`systemctl is-active ${RESCUE_UNIT}.timer; systemctl is-enabled ${RESCUE_UNIT}.timer; true`)
   if (/^(active|enabled)$/m.test(gone.stdout)) fail(`the rescue timer is still on. It reopens public port ${port}. Remove it: sudo systemctl disable --now ${RESCUE_UNIT}.timer`)
+  const final = await remote.run('sudo ufw status')
+  if (publicRules(final.stdout, port).length) {
+    fail(`public SSH port ${port} is open again (the rescue timer fired before lockdown finished). Run lockdown again.`)
+  }
 
   log(`\nok   lockdown complete. SSH port ${port} is allowed only on tailscale0.`)
   log(`->   Recovery if the tailnet fails: log in at the provider console as the console user, then run: sudo ufw allow ${port}/tcp`)
