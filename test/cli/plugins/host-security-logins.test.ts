@@ -71,8 +71,9 @@ describe('host_security.sh --logins', () => {
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-  const manifest = (access: AccessConfig) => {
-    const e = accessManifest(host(access))
+  const manifest = (access: AccessConfig) => manifestFor(host(access))
+  const manifestFor = (h: ReturnType<typeof host>) => {
+    const e = accessManifest(h)
     writeFileSync(join(man, 'airstack.env'), Object.entries(e).map(([k, v]) => `${k}=${v}`).join('\n') + '\n')
   }
   const run = () => {
@@ -139,6 +140,17 @@ describe('host_security.sh --logins', () => {
     expect(p).toContain('WARN|logins:accounts|undeclared privileged account ubuntu: sudo ALL, SSH keys (declare it in host.accounts)')
     expect(p).toContain('WARN|logins:accounts|undeclared privileged account cibroker-admin: docker (systemd) (declare it in host.accounts)')
     expect(p).toContain('WARN|logins:accounts|deployuser has sudo /usr/local/bin/airstack /usr/local/sbin/ci-broker-runnerctl, expected /usr/local/bin/airstack')
+  })
+
+  it('keys from host.ssh.authorizedKeys (managed file) do not WARN; keys in the home folder do', () => {
+    const h = { ...host(ACCESS), users: { ...host(ACCESS).users, dev: ['deployuser', 'ubuntu'] } }
+    writeFileSync(join(fix, 'keys_users'), 'adminroot\nubuntu managed\n')
+    manifestFor(h)
+    const out = run()
+    expect(problems(out).filter((l) => l.includes('SSH keys'))).toEqual([])
+    writeFileSync(join(fix, 'keys_users'), 'adminroot\nubuntu\n')
+    manifestFor(h)
+    expect(problems(run())).toContain('WARN|logins:accounts|ubuntu has SSH keys but is not the SSH admin')
   })
 
   it('a dev user in the docker group WARNs', () => {

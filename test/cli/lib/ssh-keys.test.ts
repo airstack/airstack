@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { parseSshKeys, checkSshKeyUsers, authorizedLine, sshKeysEnv } from '../../../cli/lib/fleet/ssh-keys'
 
-const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleEx devops1'
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleEx build-1'
 type I = { key: string; message: string; level: string }
 const collect = () => {
   const issues: I[] = []
@@ -42,7 +42,7 @@ describe('host.ssh.authorizedKeys', () => {
 
   it.each([
     ['not a key', { key: 'hello' }, /must be one public key line/],
-    ['unknown key type', { key: 'ssh-dss AAAAB3Nza devops1' }, /must be one public key line/],
+    ['unknown key type', { key: 'ssh-dss AAAAB3Nza build-1' }, /must be one public key line/],
     ['quote in the comment', { key: `${KEY}"x` }, /must be one public key line/],
     ['two lines', { key: `${KEY}\n${KEY}` }, /must be one public key line/],
     ['from with a quote', { key: KEY, from: ['192.0.2.4",command="x'] }, /not an address/],

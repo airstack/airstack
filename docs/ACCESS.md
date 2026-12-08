@@ -44,7 +44,7 @@ host:
     password: locked             # locked | keep; missing = not managed
     authorizedKeys:              # SSH keys for dev users (see below); missing = not managed
       deployuser:
-        - key: ssh-ed25519 AAAA... devops1
+        - key: ssh-ed25519 AAAA... build-1
           from: [100.64.0.10]    # the source address (sshd from=); missing = warn
           options: [restrict]    # recommended: no forwarding, no pty. Also: no-port-forwarding, no-agent-forwarding, no-X11-forwarding, no-pty, no-user-rc
   console:                       # the provider console (KVM) login
