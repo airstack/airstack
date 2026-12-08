@@ -81,7 +81,8 @@ reads the shims as the user too, so root never opens a file in a user's home.
 Auto repair never sets pmg up for a user who has no shims yet. Run `repair` for that.
 
 After a failed auto repair, the 15-minute run waits 6 hours before it tries again. The alert stays
-on meanwhile, with the same text. The wait is kept in `/var/lib/airstack/pmg/` (root only, mode 700). pmg's own error goes to `logs/host_alerter.log`, not to the alert, so the alert text
+on meanwhile, with the same text. The wait is kept in `/var/lib/airstack/pmg/` (root only, mode
+700). pmg's own error goes to `logs/host_alerter.log`, not to the alert, so the alert text
 does not change between runs.
 
 `airstack machine check` and `airstack machine report` leave out `pmg setup doctor` (it is slow).

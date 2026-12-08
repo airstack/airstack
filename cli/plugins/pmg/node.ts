@@ -166,6 +166,8 @@ export interface ShimState {
   detail: string
   /** Problems a `pmg setup install` fixes. */
   repairable: boolean
+  /** A reason that can change between runs: printed on an info line, never in the alert text. */
+  why?: string
 }
 
 /** The state of one user's shims. Reads only. */
@@ -181,8 +183,8 @@ export function shimState(sys: PmgSys, user: string, bin: string): ShimState {
   try {
     shims = sys.scanShims(user, pw, dir) ?? []
   } catch (e) {
-    // Steady text: the reason can change between runs, so it is not part of the alert.
-    return st('scan-error', `could not read the shims as ${user} (sudo airstack machine plugin ${REF} check)`)
+    // Steady text: the reason can change between runs, so it goes on an info line (cron log).
+    return { ...st('scan-error', `could not read the shims as ${user}`), why: e instanceof Error ? e.message : String(e) }
   }
   if (shims.length === 0) return st('no-shims', `no shims in ${dir}: package managers run without pmg`, true)
   const unknown = shims.filter((s) => !s.bin).map((s) => s.name)
@@ -207,6 +209,7 @@ function emit(ctx: NodeCommandContext, s: ShimState, fix = true): void {
   if (s.kind === 'ok') { ctx.out.ok(line); return }
   if (s.kind === 'unknown-format') ctx.out.warn(line)
   else ctx.out.fail(line)
+  if (s.why) ctx.out.info(`     ${s.title}: ${s.why}`)
   if (fix && s.repairable) ctx.out.next(REPAIR_CMD)
 }
 

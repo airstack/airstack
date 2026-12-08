@@ -145,11 +145,12 @@ describe('pmg shim state', () => {
   it('a failed scan is scan-error (steady text, not repairable), never "no shims"', () => {
     const f = fakeSys({ installed: '0.38.0' })
     f.sys.scanShims = () => { throw new Error('runuser: cannot open session') }
-    expect(shimState(f.sys, 'devuser', DEFAULT_BIN)).toMatchObject({ kind: 'scan-error', repairable: false, detail: 'could not read the shims as devuser (sudo airstack machine plugin airstack/pmg check)' })
+    expect(shimState(f.sys, 'devuser', DEFAULT_BIN)).toMatchObject({ kind: 'scan-error', repairable: false, detail: 'could not read the shims as devuser', why: 'runuser: cannot open session' })
     const c = ctxFor(M({ PMG_REPAIR: 'true' }))
     makeNode(f.sys).commands!.repair.run([], c.ctx)
     expect(f.calls).toEqual([])
-    expect(c.text()).toMatch(/^fail pmg \(devuser\): could not read the shims/m)
+    expect(c.text()).toMatch(/^fail pmg \(devuser\): could not read the shims as devuser$/m)
+    expect(c.text()).toMatch(/^ {5}pmg \(devuser\): runuser: cannot open session$/m)
   })
 
   it('parseScan: exit 3 = no dir; another non-zero exit throws (missing home, runuser error, timeout)', () => {
