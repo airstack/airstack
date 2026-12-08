@@ -6,18 +6,21 @@
 //
 // Config schema (under plugins.cliproxyapi in machines/<m>.yaml or airstack.yaml):
 //   image: eceasy/cli-proxy-api:v8.1.8   # required: airstack pins no versions (airstack fleet images)
-//   memory: 1G                           # optional container memory limit
+//   memory: 1G                           # required: container memory limit
 //   usageServer:                         # optional: simple10/cliproxyapi-usage-server sidecar + proxy plugin mounts
 //     uid: 1002                          # required: UID/GID that can read transcriptsDir
 //     gid: 1002
 //     transcriptsDir: /home/devuser/.claude/projects   # required: Claude Code transcripts (mounted read-only)
 //     version: 0.1.2                     # required: git tag v<version>, built ON the VPS
-//     repo: https://github.com/simple10/cliproxyapi-usage-server.git   # optional
-//     port: 18090                        # optional; loopback only
+//     repo: https://github.com/simple10/cliproxyapi-usage-server.git   # required: git repo it is built from
+//     port: 18090                        # required; loopback only
+//     memory: 512M                       # required: container memory limit
+//   No code defaults for settings that change the machine (issue #15): the fleet config sets them.
 //   See docs/CLIPROXYAPI.md ("usage-server") for what deploy does and does not do.
 
 import type { Plugin, DeployContext } from '../../types.js'
 import { requireImage } from '../../lib/images.js'
+import { requireMemory } from '../../lib/plugin-settings.js'
 import { resolveUsageServer, usageServerBuild, usageServerKeepOwner, usageServerPostSync } from './usage-server.js'
 
 /** The proxy config, relative to the unit install dir. A directory is mounted, not this file (see the compose template). */
@@ -55,9 +58,9 @@ async function postSyncHook(ctx: DeployContext): Promise<void> {
 }
 
 export function register(config: unknown): Plugin {
-  const c = (config ?? {}) as { image?: unknown; usageServer?: unknown }
+  const c = (config ?? {}) as { image?: unknown; usageServer?: unknown; memory?: unknown }
   requireImage('cliproxyapi', 'image', c.image, 'eceasy/cli-proxy-api')
-  // Fills defaults (repo, port) into the config object the templates read.
+  requireMemory('cliproxyapi', 'memory', c.memory, 'the proxy container memory limit, e.g. memory: 1G')
   const us = resolveUsageServer(c.usageServer)
   const composeServices = [{
     name: 'cli-proxy-api',

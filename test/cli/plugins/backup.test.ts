@@ -89,6 +89,7 @@ describe('backup plugin: pre-stage hook', () => {
 
   it('sets BACKUP_HEALTH_CHECK in manifest when config has sources', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups/
     sources:
       - data/
@@ -123,6 +124,7 @@ host:
 
   it('does NOT set manifest when sources array is empty', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups/
     sources: []
 `)
@@ -186,20 +188,14 @@ describe('backup plugin: config parsing — simple form', () => {
     expect(content).toContain('SOURCE=configs/')
   })
 
-  it('uses default retentionDays of 30 when not specified', async () => {
-    const stack = makeStackWithBackup(`
-    destination: backups/
-    sources:
-      - data/
-`)
-    root = setupProject('', stack)
-    const ctx = makeContext(root)
-    const raw = loadConfig(root).plugins['backup']
-    await register(null).hooks!['stage']!(ctx, raw)
-
-    const configPath = join(ctx.deployDir, '.stack-config', 'backup', 'config')
-    const content = readFileSync(configPath, 'utf-8')
-    expect(content).toContain('RETENTION_DAYS=30')
+  it('requires destination and retentionDays: no code defaults (issue #15)', () => {
+    const sources = ['data/']
+    expect(() => register({ destination: 'backups/', sources })).toThrow(/\[backup\] retentionDays is required: .*airstack has no default/)
+    expect(() => register({ retentionDays: 30, sources })).toThrow(/\[backup\] destination is required/)
+    expect(() => register({ destination: 'backups/', retentionDays: 0, sources })).toThrow(/retentionDays must be a whole number/)
+    expect(() => register({ destination: 'backups/', retentionDays: 30, sources })).not.toThrow()
+    // Nothing to back up: nothing to require.
+    expect(() => register({ sources: [] })).not.toThrow()
   })
 })
 
@@ -239,6 +235,7 @@ describe('backup plugin: config parsing — advanced form', () => {
 
   it('generates [section] headers per set in INI config', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups/
     sets:
       app:
@@ -283,6 +280,7 @@ describe('backup plugin: config parsing — advanced form', () => {
 
   it('retainCount generates RETAIN_COUNT in INI config', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups/
     sets:
       weekly:
@@ -315,6 +313,7 @@ describe('backup plugin: destination resolution', () => {
 
   it('relative destination gets INSTALL_DIR prefix', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups/
     sources:
       - data/
@@ -330,6 +329,7 @@ describe('backup plugin: destination resolution', () => {
 
   it('absolute destination is used as-is', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: /mnt/external/backups
     sources:
       - data/
@@ -345,6 +345,7 @@ describe('backup plugin: destination resolution', () => {
 
   it('relative destination without trailing slash works correctly', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups
     sources:
       - data/
@@ -374,6 +375,7 @@ describe('backup plugin: stage hook warnings', () => {
 
   it('warns when no backup cron registered', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups/
     sources:
       - data/
@@ -398,6 +400,7 @@ host:
 plugins:
   backup:
     destination: backups/
+    retentionDays: 30
     sources:
       - data/
   cron:
@@ -485,6 +488,7 @@ describe('backup plugin: report data', () => {
 
   it('retention text shows copies when retainCount is set', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups/
     sets:
       weekly:
@@ -505,6 +509,7 @@ describe('backup plugin: report data', () => {
 
   it('populates report for multiple named sets', async () => {
     const stack = makeStackWithBackup(`
+    retentionDays: 30
     destination: backups/
     sets:
       databases:

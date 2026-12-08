@@ -12,6 +12,8 @@
 // Deploy prints exact commands for those instead.
 
 import type { DeployContext } from '../../types.js'
+import { requireInt, requireMemory, requireSetting } from '../../lib/plugin-settings.js'
+/** The repo the templates write (not a default: usageServer.repo is required). */
 export const USAGE_SERVER_REPO = 'https://github.com/simple10/cliproxyapi-usage-server.git'
 
 export interface UsageServerConfig {
@@ -21,6 +23,7 @@ export interface UsageServerConfig {
   gid: number
   transcriptsDir: string
   port: number
+  memory: string
 }
 
 // ── Pure helpers (unit tested) ──────────────────────────────────────────────
@@ -52,12 +55,13 @@ export function shq(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
 }
 
-/** Fills defaults into the plugin's usageServer block (mutates) and returns it, or null when disabled. */
+/**
+ * Checks the plugin's usageServer block and returns it, or null when disabled. No code defaults for
+ * settings that change the machine (issue #15): repo, port and memory are required.
+ */
 export function resolveUsageServer(raw: unknown): UsageServerConfig | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
-  o.repo ??= USAGE_SERVER_REPO
-  o.port ??= 18090
   if (o.version === undefined || o.version === null || o.version === '') {
     throw new Error('[cliproxyapi] usageServer.version is required: airstack pins no versions. Set it to a usage-server release, for example 0.1.2 (tags: github.com/simple10/cliproxyapi-usage-server/tags)')
   }
@@ -71,7 +75,10 @@ export function resolveUsageServer(raw: unknown): UsageServerConfig | null {
   if (!o.transcriptsDir || typeof o.transcriptsDir !== 'string') {
     throw new Error('[cliproxyapi] usageServer.transcriptsDir is required')
   }
-  return { version, repo: String(o.repo), uid, gid, transcriptsDir: o.transcriptsDir, port: Number(o.port) }
+  const repo = requireSetting('cliproxyapi', 'usageServer.repo', o.repo, `the git repo the usage-server is built from, e.g. repo: ${USAGE_SERVER_REPO}`)
+  const port = requireInt('cliproxyapi', 'usageServer.port', o.port, 'the loopback port of the dashboard, e.g. port: 18090', 1, 65535)
+  const memory = requireMemory('cliproxyapi', 'usageServer.memory', o.memory, 'the usage-server memory limit, e.g. memory: 512M')
+  return { version, repo, uid, gid, transcriptsDir: o.transcriptsDir, port, memory }
 }
 
 // ── Remote helpers ──────────────────────────────────────────────────────────

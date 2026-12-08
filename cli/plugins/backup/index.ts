@@ -2,20 +2,24 @@
 //
 // Config schema (under plugins.backup in machines/<m>.yaml or airstack.yaml):
 //   Simple:
-//     destination: backups/
-//     retention_days: 30
+//     destination: backups/      # required: relative to the install dir, or absolute
+//     retentionDays: 30          # required: archives older than this are deleted
 //     sources: [...]
 //   Advanced:
 //     destination: backups/
-//     retention_days: 30
+//     retentionDays: 30
 //     sets:
 //       set-name:
 //         sources: [...]
-//         retain_count: 10
+//         retainCount: 10        # optional: keep this many archives instead of retentionDays
+//
+// destination and retentionDays have no code default (issue #15): they decide where archives go
+// and which ones are deleted, so an airstack update must never change them.
 
 import type { Plugin, DeployContext, PluginCommandContext } from '../../types.js'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { requireInt, requireSetting } from '../../lib/plugin-settings.js'
 
 // ── Config parsing ──────────────────────────────────────────────────────────
 
@@ -36,17 +40,12 @@ function parseConfig(raw: unknown, installDir: string): BackupConfig | null {
   if (!raw || typeof raw !== 'object') return null
   const obj = raw as Record<string, unknown>
 
-  const rawDest = String(obj.destination || 'backups/')
-  const destination = rawDest.startsWith('/') ? rawDest : `${installDir}/${rawDest}`.replace(/\/$/, '')
-  const retentionDays = Number(obj.retentionDays || 30)
-
   const sets: BackupSet[] = []
 
   if (Array.isArray(obj.sources) && obj.sources.length > 0) {
     sets.push({
       name: 'default',
       sources: (obj.sources as unknown[]).map(String),
-      retentionDays,
     })
   } else if (obj.sets && typeof obj.sets === 'object') {
     for (const [name, setRaw] of Object.entries(obj.sets as Record<string, unknown>)) {
@@ -57,13 +56,19 @@ function parseConfig(raw: unknown, installDir: string): BackupConfig | null {
       sets.push({
         name,
         sources,
-        retentionDays: setObj.retentionDays ? Number(setObj.retentionDays) : retentionDays,
+        retentionDays: setObj.retentionDays ? Number(setObj.retentionDays) : undefined,
         retainCount: setObj.retainCount ? Number(setObj.retainCount) : undefined,
       })
     }
   }
 
-  if (sets.length === 0) return null
+  if (sets.length === 0) return null // nothing to back up: nothing to require
+
+  // No code defaults (issue #15): these decide where archives go and which ones are deleted.
+  const rawDest = requireSetting('backup', 'destination', obj.destination, 'where archives go, relative to the install dir or absolute, e.g. destination: backups/')
+  const destination = rawDest.startsWith('/') ? rawDest : `${installDir}/${rawDest}`.replace(/\/$/, '')
+  const retentionDays = requireInt('backup', 'retentionDays', obj.retentionDays, 'archives older than this many days are deleted, e.g. retentionDays: 30')
+  for (const set of sets) set.retentionDays ??= retentionDays
 
   return { destination, retentionDays, sets }
 }
@@ -257,7 +262,9 @@ async function postSyncHook(ctx: DeployContext, raw: unknown): Promise<void> {
   await ctx.remote.run(`sudo test -d ${dest} && sudo chmod -R go-rwx ${dest} || true`)
 }
 
-export function register(_config: unknown): Plugin {
+export function register(config: unknown): Plugin {
+  parseConfig(config, '') // backups without destination or retentionDays fail `fleet check` and deploy
+
   return {
     name: 'backup',
     scope: 'stack',

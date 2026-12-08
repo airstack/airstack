@@ -208,6 +208,9 @@ plugins:
   airstack/cloudflare:
     image: cloudflare/cloudflared:2026.10.7
     tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}
+    hostNetwork: false      # required, with memory and cpus (docs/cli/fleet.md)
+    memory: 128M
+    cpus: 0.5
     access:
       required: true          # default true: every public hostname needs Access
       exempt: [hooks.example.com, app.example.com/webhook]   # public on purpose

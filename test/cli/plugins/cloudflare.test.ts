@@ -59,6 +59,34 @@ describe('cf-tunnel helpers', () => {
 
 })
 
+/** Every required key of the cloudflare plugin, set to the template values. */
+const CF = { image: 'cloudflare/cloudflared:2026.10.7', hostNetwork: false, memory: '128M', cpus: 0.5 }
+
+describe('cloudflare plugin: no code defaults for settings that change the machine (issue #15)', () => {
+  it('requires hostNetwork, memory and cpus, naming the key', async () => {
+    const { register } = await import('../../../cli/plugins/cloudflare/index')
+    expect(() => register(CF)).not.toThrow()
+    for (const key of ['hostNetwork', 'memory', 'cpus'] as const) {
+      const c: Record<string, unknown> = { ...CF }
+      delete c[key]
+      expect(() => register(c), key).toThrow(new RegExp(`\\[cloudflare\\] ${key} is required: .*airstack has no default`))
+    }
+    expect(() => register({ ...CF, hostNetwork: 'yes' })).toThrow(/hostNetwork must be true or false/)
+    expect(() => register({ ...CF, memory: 'big' })).toThrow(/not a memory size/)
+    expect(() => register({ ...CF, cpus: 0 })).toThrow(/not a CPU count/)
+  })
+
+  it('fails pre-stage on the bridge network when the subnet has no host 100', async () => {
+    const { register } = await import('../../../cli/plugins/cloudflare/index')
+    const ctx: any = { config: { stack: { projectName: 'airstack', cloudflared: { address: '' } } }, manifest: { entries: {} }, errors: [] }
+    await register(CF).hooks!['pre-stage']!(ctx, {})
+    expect(ctx.errors[0]).toMatchObject({ fatal: true, message: expect.stringMatching(/host 100/) })
+    const hostNet: any = { config: { stack: { projectName: 'airstack', cloudflared: { address: '' } } }, manifest: { entries: {} }, errors: [] }
+    await register({ ...CF, hostNetwork: true }).hooks!['pre-stage']!(hostNet, {})
+    expect(hostNet.errors).toEqual([])
+  })
+})
+
 describe('cloudflare access config', () => {
   it('defaults: required, refuse on deploy, alert on scan', async () => {
     const { parseAccessConfig } = await import('../../../cli/plugins/cloudflare/index')
@@ -75,8 +103,8 @@ describe('cloudflare access config', () => {
 
   it('writes the settings into the machine manifest at pre-stage', async () => {
     const { register } = await import('../../../cli/plugins/cloudflare/index')
-    const plugin = register({ image: 'cloudflare/cloudflared:2026.10.7', access: { exempt: ['hooks.example.com', 'app.example.com/webhook'], onScan: 'stop' } })
-    const ctx: any = { config: { stack: { projectName: 'airstack' } }, manifest: { entries: {} } }
+    const plugin = register({ ...CF, access: { exempt: ['hooks.example.com', 'app.example.com/webhook'], onScan: 'stop' } })
+    const ctx: any = { config: { stack: { projectName: 'airstack', cloudflared: { address: '10.200.0.100' } } }, manifest: { entries: {} }, errors: [] }
     await plugin.hooks!['pre-stage']!(ctx, {})
     expect(ctx.manifest.entries).toEqual({
       CF_CONTAINER: 'airstack-cloudflared',

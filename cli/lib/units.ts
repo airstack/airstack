@@ -13,12 +13,14 @@
  */
 
 import { accessManifest } from './fleet/access.js'
+import { CLOUDFLARED_HOST, subnetHost } from './fleet/subnet.js'
 import { join } from 'node:path'
 import { resolveTz } from './schedule-time.js'
 import { CORE_ROOT, type Fleet, type Machine, type StackInstance } from './fleet.js'
 import { isPlainObject, type Plain } from './merge.js'
 import type { Config, HostConfig as LegacyHost, TemplateEntry } from '../types.js'
 
+export { subnetHost } from './fleet/subnet.js'
 export const MACHINE_UNIT = 'airstack'
 const COMPOSE_DESTS = ['docker-compose.yml', 'compose.yaml', 'compose.yml', 'docker-compose.yaml']
 
@@ -147,7 +149,13 @@ function machineUnit(fleet: Fleet, machine: Machine): DeployUnit {
       airstack: { machine: machine.name, unit: MACHINE_UNIT, kind: 'machine' },
       // Login access settings for host_security.sh (manifest ACCESS_*); checked there, never applied by deploy.
       accessManifest: accessManifest(machine.host),
-      ...(plugins.cloudflare ? { cloudflared: { image: String(cf.image ?? ''), tunnelToken: String(cf.tunnelToken ?? ''), hostNetwork: Boolean(cf.hostNetwork) } } : {}),
+      // memory, cpus and hostNetwork have no defaults (the plugin's register() requires them, issue #15).
+      ...(plugins.cloudflare ? {
+        cloudflared: {
+          image: String(cf.image ?? ''), tunnelToken: String(cf.tunnelToken ?? ''), hostNetwork: cf.hostNetwork === true,
+          memory: String(cf.memory ?? ''), cpus: String(cf.cpus ?? ''), address: subnetHost(machine.host.dockerSubnet, CLOUDFLARED_HOST),
+        },
+      } : {}),
     },
     templates: { 'docker-compose.yml': { src: 'templates/compose.machine.yaml.hbs' } },
     plugins,

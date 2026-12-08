@@ -11,6 +11,7 @@ import { accessIssues, parseAccess } from './access.js'
 import { resolvePluginRef, resolveStackRef } from './refs.js'
 import { loadSecrets } from './secrets.js'
 import { NAME_RE, errMsg, rel } from './util.js'
+import { CLOUDFLARED_HOST, parseIPv4Cidr, subnetHost } from './subnet.js'
 
 const STACK_KEYS = new Set(['user', 'installDir', 'composeProject', 'values', 'templates', 'plugins', 'deploy'])
 const MACHINE_KEYS = new Set(['machine', 'host', 'root', 'plugins', 'stacks'])
@@ -113,6 +114,7 @@ export function loadMachine(fleet: Fleet, name: string): Machine {
   const plugins = (isPlainObject(m.plugins) ? m.plugins : {}) as Record<string, unknown>
   const displayPlugins = (isPlainObject(mf.display.plugins) ? mf.display.plugins : {}) as Record<string, unknown>
   checkPluginRefs(root, plugins, mFile, 'plugins', issues)
+  checkDockerSubnet(host.dockerSubnet, plugins, mFile, issues)
 
   // stacks: map of instance name → overlay
   const instances: StackInstance[] = []
@@ -242,5 +244,24 @@ function checkStackCrons(inst: StackInstance, mFile: string, issues: Issue[]) {
         message: 'host_ crons are machine-level only. Move them to plugins.cron in the machine file.',
       })
     }
+  }
+}
+
+/**
+ * host.dockerSubnet must be IPv4 CIDR (Docker's shared network). With the cloudflare plugin on the
+ * bridge network (hostNetwork: false), cloudflared gets host 100 of it, so the subnet must hold it.
+ */
+function checkDockerSubnet(subnet: string, plugins: Record<string, unknown>, mFile: string, issues: Issue[]) {
+  if (!subnet) return // missing: REQUIRED_HOST_KEYS reports it
+  if (!parseIPv4Cidr(subnet)) {
+    issues.push({ level: 'fail', file: mFile, key: 'host.dockerSubnet', message: `"${subnet}" is not an IPv4 subnet in CIDR form (/30 or larger), e.g. 10.200.0.0/24` })
+    return
+  }
+  const cf = plugins['airstack/cloudflare']
+  if (isPlainObject(cf) && cf.hostNetwork === false && !subnetHost(subnet, CLOUDFLARED_HOST)) {
+    issues.push({
+      level: 'fail', file: mFile, key: 'plugins.airstack/cloudflare',
+      message: `hostNetwork: false puts cloudflared at host ${CLOUDFLARED_HOST} of host.dockerSubnet, but ${subnet} has no host ${CLOUDFLARED_HOST}. Use a /25 or larger subnet, or set hostNetwork: true`,
+    })
   }
 }

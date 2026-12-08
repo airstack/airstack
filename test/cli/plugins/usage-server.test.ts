@@ -26,12 +26,18 @@ describe('resolveUsageServer', () => {
   it('is disabled without a block', () => {
     expect(resolveUsageServer(undefined)).toBeNull()
   })
-  it('fills defaults into the shared object', () => {
-    const raw: Record<string, unknown> = { uid: 1002, gid: 1002, transcriptsDir: '/t', version: '0.1.2' }
-    const us = resolveUsageServer(raw)!
-    expect(us.version).toBe('0.1.2')
-    expect(raw.repo).toMatch(/usage-server/)
-    expect(us.port).toBe(18090)
+  const full = { uid: 1002, gid: 1002, transcriptsDir: '/t', version: '0.1.2', repo: 'https://example.com/us.git', port: 18090, memory: '512M' }
+  it('returns the block with every key set', () => {
+    expect(resolveUsageServer({ ...full })).toEqual({ ...full })
+  })
+  it('requires repo, port and memory: no code defaults for settings that change the machine (issue #15)', () => {
+    for (const key of ['repo', 'port', 'memory'] as const) {
+      const raw: Record<string, unknown> = { ...full }
+      delete raw[key]
+      expect(() => resolveUsageServer(raw), key).toThrow(new RegExp(`usageServer\\.${key} is required: .*airstack has no default`))
+    }
+    expect(() => resolveUsageServer({ ...full, port: 70000 })).toThrow(/usageServer.port must be a whole number/)
+    expect(() => resolveUsageServer({ ...full, memory: 'lots' })).toThrow(/not a memory size/)
   })
   it('requires a version (airstack pins none)', () => {
     expect(() => resolveUsageServer({ uid: 1, gid: 1, transcriptsDir: '/t' })).toThrow(/usageServer.version is required/)
