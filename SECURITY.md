@@ -10,7 +10,7 @@ Open a private security advisory on GitHub (Security > Report a vulnerability) i
 | Area | Protection | Details |
 |---|---|---|
 | Fleet secrets on your computer | encrypted at rest (age), per value | [docs/SECRETS.md](docs/SECRETS.md) |
-| Secrets in output | never printed; diffs and config reads are redacted | `airstack pull`, `machine config read` |
+| Secrets in output | never printed, except one value on request (`airstack secrets get`); diffs and config reads are redacted | `airstack pull`, `machine config read` |
 | Committed files | `airstack doctor` checks that no secret value is in a git-tracked file | |
 | Login access on machines | SSH keys only; a console (KVM) login for emergencies; `su` limited; changes have a rollback timer | [docs/ACCESS.md](docs/ACCESS.md) |
 | Public routes | every Cloudflare tunnel hostname must be behind Cloudflare Access (deploy and every 15 min) | [docs/HOST-SECURITY.md](docs/HOST-SECURITY.md) |

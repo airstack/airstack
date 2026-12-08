@@ -39,8 +39,8 @@ airstack handles all of these from one repo that you already know how to review.
   all in git. Run the same stack many times on one machine. Each instance gets its own user,
   directory and Docker Compose project.
 - **Secrets that stay secret.** Secrets live in the fleet repo's `.airstack/secrets/` folder,
-  which is never committed. Config refers to them as `${NAME}`. airstack never prints a secret
-  value, and every output on a machine goes through a redactor first.
+  which is never committed. Config refers to them as `${NAME}`. airstack prints a secret value
+  only when you ask for one (`airstack secrets get`), and every output on a machine goes through a redactor first.
 - **First-time setup in one command.** `airstack deploy web-1 --install` takes a fresh Ubuntu box
   through base packages, SSH hardening, a firewall, Docker, rootless Docker for dev users, a
   reboot and a safe SSH lockdown. It closes the old SSH port only after the new port answers.

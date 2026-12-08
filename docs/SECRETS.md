@@ -2,7 +2,7 @@
 
 Fleet secrets live in `.airstack/secrets/` in the fleet repo: `_fleet.jsonc` (every machine) and
 `<machine>.jsonc` (one machine). Config files use them as `${NAME}`. `.airstack/` is never
-committed. airstack never prints a secret value.
+committed. airstack prints a secret value only when you ask for one with `airstack secrets get`.
 
 ## Encryption at rest
 
@@ -100,8 +100,24 @@ agent reading the folder) would carry both. airstack refuses a key file inside t
 | `airstack secrets init [--keychain \| --key-file <path> \| --passphrase]` | no | a new key pair |
 | `airstack secrets encrypt` | no | encrypt every plaintext value |
 | `airstack secrets set <machine\|_fleet> <NAME>` | no | store a value from stdin (a hidden prompt on a terminal) |
+| `airstack secrets get <machine\|_fleet> <NAME> [--copy]` | if the value is encrypted | print one value; `--copy` puts it on the clipboard (macOS `pbcopy`) instead |
 | `airstack secrets rekey` | yes | re-encrypt every value for the current `recipients` (in memory) |
 | `airstack secrets decrypt --yes` | yes | write every value back as plaintext |
+
+### Read one value
+
+`airstack secrets get <machine|_fleet> <NAME>` prints only the value and a newline on stdout.
+Messages go to stderr. So `airstack secrets get web-1 TOKEN | pbcopy` works. A plaintext value
+prints as is. The command never writes a file.
+
+- Exit 2 with one `fail` line when the file or the name does not exist, or when the fleet cannot
+  unlock.
+- Exit 3 on a usage error or an unknown machine.
+- `--copy` puts the value on the clipboard and prints `ok   copied <NAME> to the clipboard` on
+  stderr. Nothing goes to stdout, so the value stays out of the terminal scrollback.
+
+**Agents: do not run `secrets get` unless the owner asks for it.** The value then lands in the
+agent transcript. If the owner needs a value, tell them the command, with `--copy`.
 
 ### More than one key
 

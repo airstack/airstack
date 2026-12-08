@@ -172,7 +172,7 @@ export async function accessRun(fleet: Fleet, m: Machine, opts: AccessOptions): 
   }
   lines.push({ level: 'ok', text: 'a new SSH login with sudo works; rollback cancelled' })
   if (c.kind === 'managed' && !c.verified) {
-    lines.push({ level: 'next', text: `log in once as ${c.user} at the provider console (KVM), then set host.console.verified: ${localDate()}` })
+    lines.push({ level: 'next', text: `log in once as ${c.user} at the provider console (KVM). Password: airstack secrets get ${m.name} ${c.passwordSecret} --copy. Then set host.console.verified: ${localDate()}` })
   }
   return { ok: true, lines }
 }
