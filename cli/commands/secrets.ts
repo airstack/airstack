@@ -1,5 +1,5 @@
 /**
- * airstack secrets — fleet secrets at rest (age). Never prints a secret value. docs/SECRETS.md.
+ * airstack secrets — fleet secrets at rest (age). Only `get` prints a secret value. docs/SECRETS.md.
  *
  *   status [--test]                     encryption, recipients, plaintext/encrypted counts, unlock sources
  *                                       (--test: really unlock, e.g. run keyCommand)
@@ -10,6 +10,8 @@
  *   rekey                               re-encrypt every value to the current recipients (needs the key)
  *   decrypt --yes                       write every value back as plaintext (needs the key)
  *   set <machine|_fleet> <NAME>         store a value read from stdin (a prompt on a terminal)
+ *   get <machine|_fleet> <NAME> [--copy]  print one value (the only command that prints one;
+ *                                       --copy: to the clipboard instead). secrets-get.ts
  */
 
 import { readFileSync } from 'node:fs'
@@ -31,6 +33,9 @@ export const SECRETS_USAGE = `Usage: airstack secrets <command>
   rekey                              re-encrypt every value for the current recipients (needs the key)
   decrypt --yes                      write every value back as plaintext (needs the key)
   set <machine|_fleet> <NAME>        store a value from stdin (a hidden prompt on a terminal)
+  get <machine|_fleet> <NAME> [--copy]
+                                     print one value (needs the key if it is encrypted);
+                                     --copy: to the clipboard (macOS pbcopy), nothing on stdout
 
 Secrets are protected at rest only. docs/SECRETS.md says what that does and does not cover.`
 
@@ -92,6 +97,10 @@ export async function secretsCommand(args: string[], fleetPath: string, out: Out
       const enc = readFleetSecretsConfig(fleet.root).encryption === 'age'
       out.ok(`stored ${name} in .airstack/secrets/${file}.jsonc${enc ? ' (encrypted)' : ' (plaintext: encryption is not on)'}`)
       return EXIT.OK
+    }
+    case 'get': {
+      const { secretsGet } = await import('./secrets-get.js')
+      return secretsGet({ ...f, machines: fleet.machines }, rest)
     }
     case undefined: case '--help': case '-h':
       out.info(SECRETS_USAGE)

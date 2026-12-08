@@ -4,6 +4,11 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
 
 ## Unreleased
 
+- `airstack secrets get <machine|_fleet> <NAME> [--copy]` prints one secret value (issue #30).
+  stdout gets only the value. `--copy` puts it on the clipboard (macOS `pbcopy`) instead. It
+  unlocks with the normal key sources and never writes a file. Exit 2 when the file or the name
+  does not exist. The `fleet access --apply` hint for the first console login now names this
+  command.
 - Plugin settings that change a machine have no code defaults (issue #15). Required:
   `airstack/cloudflare` `hostNetwork`, `memory`, `cpus`; `airstack/cliproxyapi` `memory` and, with
   `usageServer`, `usageServer.repo`, `.port`, `.memory`; `airstack/backup` `destination` and

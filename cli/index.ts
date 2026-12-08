@@ -29,7 +29,7 @@ const VERBS: (VerbSpec & { description: string })[] = [
   { name: 'status', requires: 'controller', needsFleet: true, description: 'containers per stack instance on each machine' },
   { name: 'ssh', requires: 'controller', needsFleet: true, mutating: true, description: 'ssh <machine> [-- <command>]' },
   { name: 'pull', requires: 'controller', needsFleet: true, description: 'copy a machine\'s live config here; show box edits (redacted)' },
-  { name: 'secrets', requires: 'controller', needsFleet: true, mutating: true, description: 'status | init | encrypt | decrypt | set: fleet secrets at rest (age)' },
+  { name: 'secrets', requires: 'controller', needsFleet: true, mutating: true, description: 'status | init | encrypt | decrypt | set | get: fleet secrets at rest (age)' },
   { name: 'machine', requires: 'node', mutating: true, description: 'this node: status | check | report | logs | config | history | apply | rollback' },
 ]
 

@@ -134,7 +134,8 @@ The console password is generated on the first apply when the secret does not ex
 2. `airstack fleet access <machine>`: read the plan.
 3. `airstack fleet access <machine> --apply`.
 4. Log in once as the console user at the provider console (KVM). The password is
-   `KVMROOT_PASSWORD` in `.airstack/secrets/<machine>.jsonc`. Keep a copy in a password manager
+   `KVMROOT_PASSWORD` in `.airstack/secrets/<machine>.jsonc`. To copy it to the clipboard:
+   `airstack secrets get <machine> KVMROOT_PASSWORD --copy`. Keep a copy in a password manager
    too: in an emergency, you may not have this laptop.
 5. Set `verified:` to today's date. If you want the SSH admin's password locked, set
    `ssh.password: locked`.
