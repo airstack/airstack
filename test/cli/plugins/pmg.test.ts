@@ -142,6 +142,21 @@ describe('pmg shim state', () => {
     expect(shimState(sys, 'devuser', DEFAULT_BIN)).toMatchObject({ kind: 'stale', repairable: true })
   })
 
+  it('a failed scan is scan-error (steady text, not repairable), never "no shims"', () => {
+    const f = fakeSys({ installed: '0.38.0' })
+    f.sys.scanShims = () => { throw new Error('runuser: cannot open session') }
+    expect(shimState(f.sys, 'devuser', DEFAULT_BIN)).toMatchObject({ kind: 'scan-error', repairable: false, detail: 'could not read the shims as devuser (sudo airstack machine plugin airstack/pmg check)' })
+    const c = ctxFor(M({ PMG_REPAIR: 'true' }))
+    makeNode(f.sys).commands!.repair.run([], c.ctx)
+    expect(f.calls).toEqual([])
+    expect(c.text()).toMatch(/^fail pmg \(devuser\): could not read the shims/m)
+  })
+
+  it('parseScan: exit 3 = no dir; another non-zero exit throws (missing home, runuser error, timeout)', () => {
+    expect(parseScan({ code: 3, out: '', err: '' })).toBeUndefined()
+    expect(() => parseScan({ code: 1, out: 'npm\t/x\t1\t/x\n', err: 'spawnSync runuser ENOENT' })).toThrow(/ENOENT/)
+  })
+
   it('no-shims, no-pmg, no-user, unknown-format', () => {
     expect(shimState(fakeSys({ installed: '0.38.0', shimsFor: null }).sys, 'devuser', DEFAULT_BIN)).toMatchObject({ kind: 'no-shims', repairable: true })
     expect(shimState(fakeSys({}).sys, 'devuser', DEFAULT_BIN)).toMatchObject({ kind: 'no-pmg', repairable: false })
@@ -201,28 +216,31 @@ describe('pmg node commands and check', () => {
     const c = ctxFor(M({ PMG_REPAIR: 'true' }))
     makeNode(f.sys).check!(c.ctx, { autoRepair: true, deep: false })
     // Steady alert text (no pmg output in it); the reason goes on an info line for the cron log.
-    expect(c.text()).toMatch(/^fail pmg \(devuser\): pmg setup install did not fix the shims\. shims name a pmg that is gone/m)
+    expect(c.text()).toMatch(/^fail pmg \(devuser\): shims name a pmg that is gone .* exit 127\. Auto repair failed; it tries again every 6 hours$/m)
     expect(c.text()).toMatch(/^ {5}pmg \(devuser\): pmg setup install: permission denied$/m)
   })
 
   it('after a failed auto repair it waits 6 hours; a good state clears the wait', () => {
     let ok = false
     const f = fakeSys({ installed: '0.38.0', shimsFor: cask('0.37.0'), install: (u) => (ok ? (f.files.set(`/home/${u}/${SHIM_SUBDIR}/npm`, shim(DEFAULT_BIN, 'npm')), PMS.forEach((pm) => f.files.set(`/home/${u}/${SHIM_SUBDIR}/${pm}`, shim(DEFAULT_BIN, pm))), { code: 0, out: '', err: '' }) : { code: 1, out: '', err: 'nope' }) })
-    const m = M({ PMG_REPAIR: 'true', STATE_DIR: '/state' })
+    const m = M({ PMG_REPAIR: 'true' })
     const node = makeNode(f.sys)
-    node.check!(ctxFor(m).ctx, { autoRepair: true, deep: false })
+    const alertLines = (t: string) => t.split('\n').filter((l) => /^(fail|warn)/.test(l))
+    const c1 = ctxFor(m)
+    node.check!(c1.ctx, { autoRepair: true, deep: false })
     expect(f.calls.length).toBe(1)
-    expect(f.state.get('/state/pmg/repair-failed-devuser')).toBeDefined()
+    expect(f.state.get('repair-failed-devuser')).toBeDefined()
     f.tick(RETRY_MS - 1)
-    const c = ctxFor(m)
-    node.check!(c.ctx, { autoRepair: true, deep: false })
+    const c2 = ctxFor(m)
+    node.check!(c2.ctx, { autoRepair: true, deep: false })
     expect(f.calls.length).toBe(1)
-    expect(c.text()).toMatch(/Auto repair failed less than 6 hours ago$/m)
+    // Same alert text right after the failed repair and during the wait: one alert, not two.
+    expect(alertLines(c2.text())).toEqual(alertLines(c1.text()))
     f.tick(1)
     ok = true
     node.check!(ctxFor(m).ctx, { autoRepair: true, deep: false })
     expect(f.calls.length).toBe(2)
-    expect(f.state.has('/state/pmg/repair-failed-devuser')).toBe(false)
+    expect(f.state.has('repair-failed-devuser')).toBe(false)
   })
 
   it('repair command: sets up missing shims too, and leaves good ones alone', () => {
