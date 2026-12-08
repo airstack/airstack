@@ -15,6 +15,7 @@
 //              write per-cron env files to <staging>/crons/env.d/
 //              (<staging> = .airstack/deploy/<machine>/<unit>/)
 //   post-sync — lock down crons/env.d on the VPS (owner + mode)
+//   post-deploy — load each cron env file the way cron does (env-check.ts); host units: logins check
 
 import type { Plugin, DeployContext } from '../../types.js'
 import { DEFAULT_MANIFEST_DIR } from '../../lib/paths.js'
@@ -24,6 +25,7 @@ import { join, basename, dirname } from 'node:path'
 import { renderTemplate } from '../../lib/template/index.js'
 import { resolveFileOptional } from '../../lib/resolve-file.js'
 import { BUILTIN_PLUGINS_DIR } from '../../lib/core.js'
+import { envCheckMessage, envCheckScript, parseEnvCheck } from './env-check.js'
 
 // From the core root, not import.meta: a compiled binary ships these files next to it.
 const CORE_CRONS_DIR = join(BUILTIN_PLUGINS_DIR, 'cron', 'crons')
@@ -130,7 +132,28 @@ function parseConfig(raw: unknown): CronPluginConfig {
     }
   }
 
+  // heartbeatUrl: host_watchdog sends a GET to it on each run. An outside service (healthchecks.io
+  // style) alerts when the pings stop: the machine or its cron is down. Off unless set.
+  if (obj.heartbeatUrl !== undefined) {
+    const url = String(obj.heartbeatUrl)
+    if (!/^https?:\/\/\S+$/.test(url)) throw new Error('cron heartbeatUrl must be one http(s) URL')
+    const wd = crons.host_watchdog
+    if (!wd) throw new Error('cron heartbeatUrl needs the host_watchdog cron: add crons.host_watchdog, or remove heartbeatUrl')
+    if (wd.vars.HEARTBEAT_URL === undefined) wd.vars.HEARTBEAT_URL = url
+  }
+
   return { defaultTimezone, crons }
+}
+
+/** Unwise but valid choices: warn, do not fail. */
+export function configWarnings(config: CronPluginConfig): string[] {
+  const out: string[] = []
+  const wd = config.crons.host_watchdog
+  const hasReport = Object.values(config.crons).some((e) => /(^|\s)--report(\s|$)/.test(e.script))
+  if (wd && !hasReport && wd.vars.WATCHDOG_REPORT_MAX_HOURS !== '0') {
+    out.push('[cron] host_watchdog checks the daily report, but no cron sends it (host_alerter.sh --report), so it alerts after 26 h. Set crons.host_watchdog.env.WATCHDOG_REPORT_MAX_HOURS: "0", or add the host_alerter_report cron.')
+  }
+  return out
 }
 
 // ── Cron file generation ────────────────────────────────────────────────────
@@ -180,6 +203,7 @@ function generateCronFile(entry: CronEntry, installDir: string, projectName: str
 async function preStageHook(ctx: DeployContext, raw: unknown): Promise<void> {
   const config = parseConfig(raw)
   const { projectName } = ctx.config.stack
+  for (const message of configWarnings(config)) ctx.errors.push({ phase: 'pre-stage', fatal: false, message })
 
   // Register sourced library (not directly executed)
   ctx.registeredFiles.scripts.exclude.push('plugins/cron/lib/stacks.sh', 'plugins/cron/lib/report.sh')
@@ -399,6 +423,27 @@ async function loginsCheck(ctx: DeployContext): Promise<void> {
   }
 }
 
+/**
+ * After deploy: load crons/.env and crons/env.d/*.env on the machine the way cron does (issue #21).
+ * A file that does not load is a deploy failure: the crons that source it would stop silently.
+ */
+async function envSmokeTest(ctx: DeployContext): Promise<void> {
+  if (!ctx.remote) return
+  const r = await ctx.remote.run(`sudo sh -c ${shellQuote(envCheckScript(ctx.config.stack.installDir))}`)
+  if (r.exitCode !== 0) {
+    ctx.errors.push({ phase: 'post-deploy', fatal: false, message: `[cron] could not test the cron env files: ${r.stderr.trim().split('\n').pop() ?? `exit ${r.exitCode}`}` })
+    return
+  }
+  for (const res of parseEnvCheck(r.stdout)) {
+    if (!res.ok) ctx.errors.push({ phase: 'post-deploy', fatal: true, message: `[cron] ${envCheckMessage(res)}` })
+  }
+}
+
+async function postDeployHook(ctx: DeployContext, raw: unknown): Promise<void> {
+  if (Object.keys(parseConfig(raw).crons).length > 0) await envSmokeTest(ctx)
+  if (usesHostScripts(raw)) await loginsCheck(ctx)
+}
+
 export function register(config: unknown): Plugin {
   return {
     name: 'cron',
@@ -419,7 +464,7 @@ export function register(config: unknown): Plugin {
       'pre-stage': preStageHook,
       stage: stageHook,
       'post-sync': postSyncHook,
-      ...(usesHostScripts(config) ? { 'post-deploy': loginsCheck } : {}),
+      'post-deploy': postDeployHook,
     },
   }
 }

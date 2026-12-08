@@ -52,6 +52,7 @@ checks that need root.
 | Each unit has a managed file list. | `warn` | no |
 | `/etc/airstack/redact.json` exists, root-owned, mode 600. | `warn` / `fail` | `chmod 600` |
 | `/etc/sudoers.d/airstack` exists. | info line | no |
+| Each unit's `crons/.env` and `crons/env.d/*.env` load in the shell, the way cron loads them. | `fail` (names the file and line, never a value) | no |
 | Docker answers (`docker info`). | `fail` | no |
 
 ## Examples

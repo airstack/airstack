@@ -1,5 +1,6 @@
 /**
- * doctor on a node: the marker, the airstack install, the config history, helper files, Docker.
+ * doctor on a node: the marker, the airstack install, the config history, helper files, cron env
+ * files, Docker.
  * Needs root for most checks (it re-runs itself through sudo like the machine verbs).
  *
  * --fix may: chmod 700 the history store, chmod 600 /etc/airstack/redact.json. Nothing else.
@@ -14,6 +15,20 @@ import { NODE_BIN, NODE_LIB } from '../../lib/release/node-install.js'
 import { REDACT_PATH, SUDOERS_PATH } from '../../lib/node-setup.js'
 import { loadNodeInfo, readUnitManaged } from '../../node/units.js'
 import type { Output } from '../../lib/output.js'
+import { envCheckMessage, envCheckScript, parseEnvCheck } from '../../plugins/cron/env-check.js'
+
+/** Load each unit's crons/.env and crons/env.d/*.env the way cron does. Root only (env.d is mode 600). */
+export function cronEnvLines(units: { name: string; dir: string }[], out: Output, asRoot = process.getuid?.() === 0): void {
+  if (!asRoot) { out.info('cron env files: not tested (needs root)'); return }
+  for (const u of units) {
+    const r = spawnSync('sh', ['-c', envCheckScript(u.dir)], { encoding: 'utf-8', timeout: 60_000 })
+    const res = parseEnvCheck(r.stdout ?? '')
+    if (res.length === 0) continue
+    const bad = res.filter((x) => !x.ok)
+    for (const b of bad) out.fail(`${u.name}: ${envCheckMessage(b)}`)
+    if (bad.length === 0) out.ok(`${u.name}: ${res.length} cron env file(s) load`)
+  }
+}
 
 function rootOwned(p: string, maxMode: number): string | undefined {
   const st = statSync(p)
@@ -68,6 +83,9 @@ export function doctorNode(mode: ModeInfo, fix: boolean, out: Output): void {
     else out.ok(`${REDACT_PATH} (root only)`)
   }
   if (!existsSync(SUDOERS_PATH)) out.info(`${SUDOERS_PATH} missing: only sudo users can run machine verbs`)
+
+  // cron env files (issue #21): the same smoke test as deploy
+  cronEnvLines(info.units, out)
 
   // docker
   const d = spawnSync('docker', ['info', '--format', '{{.ServerVersion}}'], { encoding: 'utf-8', timeout: 15_000 })

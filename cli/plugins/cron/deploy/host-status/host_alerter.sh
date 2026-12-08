@@ -479,9 +479,11 @@ if $REPORT_MODE; then
     exit 0
   fi
 
-  response=$(curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+  response=$(printf 'url = "%s"\n' "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" | curl -s -K - \
     -d "chat_id=${TELEGRAM_CHAT_ID}" -d "parse_mode=HTML" --data-urlencode "text=${report}")
   if echo "$response" | grep -q '"ok":true'; then
+    # host_watchdog.sh reads this file's time: no recent file means no daily report arrived.
+    mkdir -p "${STATE_DIR}/host-health" && date -Iseconds > "${STATE_DIR}/host-health/report-sent-ok" || true
     exit 0
   else
     echo "Telegram send failed: $response" >&2
@@ -509,7 +511,7 @@ $(printf '  - %s\n' "${alerts[@]}")"
 fi
 
 hostname=$(hostname)
-curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+printf 'url = "%s"\n' "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" | curl -s -K - \
   -d "chat_id=${TELEGRAM_CHAT_ID}" -d "text=${REPORT_TITLE:-$hostname}: ${message}" -d "parse_mode=HTML" \
   | grep -q '"ok":true' || echo "$(date): Telegram alert send failed" >&2
 
