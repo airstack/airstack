@@ -86,7 +86,10 @@ chmod 440 "/etc/sudoers.d/${SUDO_USER}"
 
 # SSH authorized key
 mkdir -p "/home/${SUDO_USER}/.ssh"
-echo "${SSH_AUTHORIZED_KEY}" > "/home/${SUDO_USER}/.ssh/authorized_keys"
+# Add the controller key when it is missing. Never overwrite: other keys in the file stay.
+touch "/home/${SUDO_USER}/.ssh/authorized_keys"
+grep -qxF "${SSH_AUTHORIZED_KEY}" "/home/${SUDO_USER}/.ssh/authorized_keys" || \
+  printf '%s\n' "${SSH_AUTHORIZED_KEY}" >> "/home/${SUDO_USER}/.ssh/authorized_keys"
 chown -R "${SUDO_USER}:${SUDO_USER}" "/home/${SUDO_USER}/.ssh"
 chmod 700 "/home/${SUDO_USER}/.ssh"
 chmod 600 "/home/${SUDO_USER}/.ssh/authorized_keys"

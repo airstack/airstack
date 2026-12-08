@@ -785,7 +785,8 @@ authorized_fingerprints() {  # USER
   fi
   home=$(getent passwd "$u" 2>/dev/null | cut -d: -f6)
   [[ -n "$home" ]] || return 1
-  for akf in "$home/.ssh/authorized_keys" "$home/.ssh/authorized_keys2"; do
+  # /etc/airstack/ssh-keys/<user>: keys airstack manages (host.ssh.authorizedKeys)
+  for akf in "$home/.ssh/authorized_keys" "$home/.ssh/authorized_keys2" "/etc/airstack/ssh-keys/$u"; do
     [[ -f "$akf" ]] || continue
     out+=$(run_cmd ssh-keygen 5 ssh-keygen -lf "$akf")$'\n'
   done
@@ -1025,7 +1026,9 @@ privileged_facts() {
   if [[ -n "$FIX" ]]; then [[ -f "$FIX/keys_users" ]] && sed '/^$/d; s/$/\tkeys\tyes/' "$FIX/keys_users"
   else
     awk -F: '$3 == 0 || ($3 >= 1000 && $3 < 65534) { print $1 "\t" $6 }' "$pw" 2>/dev/null | while IFS=$'\t' read -r u f; do
-      [[ -s "$f/.ssh/authorized_keys" ]] && grep -qv '^[[:space:]]*\(#\|$\)' "$f/.ssh/authorized_keys" 2>/dev/null && printf '%s\tkeys\tyes\n' "$u"
+      for k in "$f/.ssh/authorized_keys" "/etc/airstack/ssh-keys/$u"; do
+        if [[ -s "$k" ]] && grep -qv '^[[:space:]]*\(#\|$\)' "$k" 2>/dev/null; then printf '%s\tkeys\tyes\n' "$u"; break; fi
+      done
     done
   fi
   return 0
@@ -1162,7 +1165,7 @@ persist_items() {
   if [[ -n "$FIX" ]]; then [[ -f "$FIX/persist_items" ]] && cat "$FIX/persist_items"; return 0; fi
   local f u v
   shopt -s nullglob
-  for f in /root/.ssh/authorized_keys* /home/*/.ssh/authorized_keys*; do
+  for f in /root/.ssh/authorized_keys* /home/*/.ssh/authorized_keys* /etc/airstack/ssh-keys/*; do
     [[ -f "$f" ]] && printf 'authorized_keys:%s\t%s\n' "$f" "$(hash_file "$f")"
   done
   for f in /etc/sudoers /etc/sudoers.d/*; do [[ -f "$f" ]] && printf 'sudoers:%s\t%s\n' "$f" "$(hash_file "$f")"; done
