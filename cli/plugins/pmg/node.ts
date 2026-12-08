@@ -9,11 +9,12 @@
  *   doctor  `pmg setup doctor --json` as each user (it installs test packages: slow, uses network)
  *   repair  `pmg setup install` as each user whose shims are missing, broken or stale
  *
- * pmg always runs as the user, never as root. Settings come from the machine manifest only.
+ * pmg always runs as the user, never as root. The shims are read as the user too: root never opens
+ * a file in a user's home. Settings come from the machine manifest only.
  */
 
 import { spawnSync } from 'node:child_process'
-import { accessSync, constants, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { accessSync, constants, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { EXIT } from '../../lib/output.js'
 import type { NodeCheckOptions, NodeCommandContext, PluginNodeModule } from '../../types.js'
@@ -21,18 +22,64 @@ import type { NodeCheckOptions, NodeCommandContext, PluginNodeModule } from '../
 export const REF = 'airstack/pmg'
 export const SHIM_SUBDIR = '.local/share/safedep/pmg/bin'
 const REPAIR_CMD = `airstack machine plugin ${REF} repair`
+/** After a failed auto repair, the 15-minute run waits this long before it tries again. */
+export const RETRY_MS = 6 * 3600_000
 
 export interface RunResult { code: number; out: string; err: string }
+
+/** One shim as the user sees it. */
+export interface ShimInfo {
+  name: string
+  /** The PMG_BIN path, '' when the shim has no PMG_BIN line. */
+  bin: string
+  /** The user can run PMG_BIN. */
+  exec: boolean
+  /** PMG_BIN with every symlink resolved ('' when it does not run). */
+  real: string
+}
 
 /** The system calls the commands make. Tests replace them. */
 export interface PmgSys {
   passwd(user: string): { home: string; shell: string } | undefined
   /** Run argv as the user (never as root), with a clean env. */
   runAs(user: string, pw: { home: string; shell: string }, argv: string[], timeoutMs: number): RunResult
-  listDir(dir: string): string[] | undefined
-  readFile(file: string): string | undefined
+  /**
+   * The user's shims, read AS THE USER (the files are the user's: root must not open them).
+   * undefined: no shim directory.
+   */
+  scanShims(user: string, pw: { home: string; shell: string }, dir: string): ShimInfo[] | undefined
+  /** For the configured bin (root-owned config): can it run, and where does it lead. */
   isExec(file: string): boolean
   realpath(file: string): string | undefined
+  /** Small state files under the machine unit's STATE_DIR (repair backoff). */
+  readState(file: string): string | undefined
+  writeState(file: string, text: string | undefined): void
+  now(): number
+}
+
+/**
+ * Reads the shims as the user: regular files only (no FIFOs or devices), the first 8 KB of each.
+ * One line per shim: name, PMG_BIN, 1 when the user can run it, PMG_BIN resolved. Exit 3: no dir.
+ */
+export const SCAN_SCRIPT = `cd "$1" 2>/dev/null || exit 3
+for f in *; do
+  case "$f" in .*) continue ;; esac
+  [ -f "$f" ] || continue
+  b=$(head -c 8192 "$f" | sed -n "s/^PMG_BIN='\\([^']*\\)'[[:space:]]*$/\\1/p" | head -n 1)
+  x=0; r=
+  if [ -n "$b" ] && [ -f "$b" ] && [ -x "$b" ]; then x=1; r=$(readlink -f "$b" 2>/dev/null || true); fi
+  printf '%s\\t%s\\t%s\\t%s\\n' "$f" "$b" "$x" "$r"
+done`
+
+export function parseScan(r: RunResult): ShimInfo[] | undefined {
+  if (r.code === 3) return undefined
+  const out: ShimInfo[] = []
+  for (const line of r.out.split('\n')) {
+    if (!line) continue
+    const [name, bin = '', exec = '0', real = ''] = line.split('\t')
+    out.push({ name, bin, exec: exec === '1', real })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name))
 }
 
 export const realSys: PmgSys = {
@@ -48,12 +95,19 @@ export const realSys: PmgSys = {
     })
     return { code: r.status ?? 1, out: r.stdout ?? '', err: r.stderr ?? (r.error ? String(r.error) : '') }
   },
-  listDir(dir) {
-    try { return readdirSync(dir).sort() } catch { return undefined }
+  scanShims(user, pw, dir) {
+    return parseScan(this.runAs(user, pw, ['/bin/sh', '-c', SCAN_SCRIPT, 'sh', dir], 20_000))
   },
-  readFile(file) {
+  readState(file) {
     try { return readFileSync(file, 'utf-8') } catch { return undefined }
   },
+  writeState(file, text) {
+    try {
+      if (text === undefined) rmSync(file, { force: true })
+      else { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text) }
+    } catch { /* best effort: a missing backoff file only means one more try */ }
+  },
+  now: () => Date.now(),
   isExec(file) {
     try { accessSync(file, constants.X_OK); return true } catch { return false }
   },
@@ -88,8 +142,6 @@ export interface ShimState {
   repairable: boolean
 }
 
-const PMG_BIN_RE = /^PMG_BIN='([^']*)'\s*$/m
-
 /** The state of one user's shims. Reads only. */
 export function shimState(sys: PmgSys, user: string, bin: string): ShimState {
   const title = `pmg (${user})`
@@ -99,29 +151,19 @@ export function shimState(sys: PmgSys, user: string, bin: string): ShimState {
   const real = sys.isExec(bin) ? sys.realpath(bin) : undefined
   if (!real) return st('no-pmg', `pmg is not installed at ${bin} (install it with Homebrew, or set bin: in the plugin config)`)
   const dir = join(pw.home, SHIM_SUBDIR)
-  const names = (sys.listDir(dir) ?? []).filter((n) => !n.startsWith('.'))
-  if (names.length === 0) return st('no-shims', `no shims in ${dir}: package managers run without pmg`, true)
-  const targets = new Map<string, string[]>()
-  const unknown: string[] = []
-  for (const n of names) {
-    const m = (sys.readFile(join(dir, n)) ?? '').match(PMG_BIN_RE)
-    if (!m) { unknown.push(n); continue }
-    targets.set(m[1], [...(targets.get(m[1]) ?? []), n])
-  }
+  const shims = sys.scanShims(user, pw, dir) ?? []
+  if (shims.length === 0) return st('no-shims', `no shims in ${dir}: package managers run without pmg`, true)
+  const unknown = shims.filter((s) => !s.bin).map((s) => s.name)
   if (unknown.length) return st('unknown-format', `shims without a PMG_BIN line: ${list(unknown)}. pmg changed its shim format; airstack cannot check them`)
   const want = pmgVersion(real) ?? real
-  for (const [target, shims] of targets) {
-    if (!sys.isExec(target)) {
-      const was = pmgVersion(target)
-      return st('broken', `shims name a pmg that is gone (${was ? `pmg ${was}` : target}; installed: pmg ${want}). ${list(shims)} exit 127`, true)
-    }
+  const gone = shims.filter((s) => !s.exec)
+  if (gone.length) {
+    const was = pmgVersion(gone[0].bin)
+    return st('broken', `shims name a pmg that is gone (${was ? `pmg ${was}` : gone[0].bin}; installed: pmg ${want}). ${list(gone.map((s) => s.name))} exit 127`, true)
   }
-  for (const [target, shims] of targets) {
-    if (sys.realpath(target) !== real) {
-      return st('stale', `shims name ${target}, not the installed pmg ${want} (${list(shims)})`, true)
-    }
-  }
-  return st('ok', `${names.length} shims use pmg ${want}`)
+  const other = shims.filter((s) => s.real !== real)
+  if (other.length) return st('stale', `shims name ${other[0].bin}, not the installed pmg ${want} (${list(other.map((s) => s.name))})`, true)
+  return st('ok', `${shims.length} shims use pmg ${want}`)
 }
 
 function list(names: string[]): string {
@@ -144,8 +186,10 @@ function repairUser(sys: PmgSys, ctx: NodeCommandContext, user: string, bin: str
   const r = sys.runAs(user, pw, [bin, 'setup', 'install'], 120_000)
   const after = shimState(sys, user, bin)
   if (after.kind === 'ok') return { ...after, detail: `repaired the shims with pmg setup install (${after.detail})` }
-  const why = (r.err || r.out).trim().split('\n').pop() ?? ''
-  return { ...after, detail: `pmg setup install did not fix the shims (exit ${r.code}${why ? `: ${why}` : ''}). ${after.detail}` }
+  // The alert text must stay the same between runs: pmg's own output goes on an info line.
+  const why = (r.err || r.out).trim().split('\n').pop() || `exit ${r.code}`
+  ctx.out.info(`     ${after.title}: pmg setup install: ${why}`)
+  return { ...after, detail: `pmg setup install did not fix the shims. ${after.detail}` }
 }
 
 // ── doctor ──────────────────────────────────────────────────────────────────
@@ -256,8 +300,18 @@ export function makeNode(sys: PmgSys = realSys): PluginNodeModule {
       for (const u of s.users) {
         let st = shimState(sys, u, s.bin)
         // Auto repair fixes shims that pmg set up before (broken or stale). It never sets pmg up
-        // for a user who has no shims yet: that stays a manual `repair`.
-        if (opts.autoRepair && s.repair && (st.kind === 'broken' || st.kind === 'stale')) st = repairUser(sys, ctx, u, s.bin)
+        // for a user who has no shims yet: that stays a manual `repair`. After a failed repair it
+        // waits RETRY_MS before it tries again (the alert stays on meanwhile).
+        const failFile = ctx.manifest.STATE_DIR ? join(ctx.manifest.STATE_DIR, 'pmg', `repair-failed-${u}`) : ''
+        if (opts.autoRepair && s.repair && (st.kind === 'broken' || st.kind === 'stale')) {
+          const last = Number(failFile ? sys.readState(failFile) : '') || 0
+          if (sys.now() - last >= RETRY_MS) {
+            st = repairUser(sys, ctx, u, s.bin)
+            if (failFile) sys.writeState(failFile, st.kind === 'ok' ? undefined : String(sys.now()))
+          } else {
+            st = { ...st, detail: `${st.detail}. Auto repair failed less than 6 hours ago` }
+          }
+        } else if (st.kind === 'ok' && failFile && opts.autoRepair) sys.writeState(failFile, undefined)
         emit(ctx, st)
         if (opts.deep) doctorUser(sys, ctx, u, s.bin)
       }

@@ -68,7 +68,8 @@ airstack machine plugin airstack/pmg repair    # pmg setup install as each user 
 | `doctor` | Runs `pmg setup doctor --json` as each user. Each `fail` or `warn` check becomes a line with pmg's fix. `off` checks (optional hardening) are skipped. The shim check is skipped too, because `check` covers it. An unknown `schema_version` gives one warning. | Nothing in airstack. pmg installs known test packages to prove it blocks them. |
 | `repair` | Runs `pmg setup install` as each user whose shims are missing, broken or stale, then checks again. | The user's shims and pmg's shell setup. |
 
-pmg always runs as the user (`runuser -u <user>`) with a clean environment, never as root.
+pmg always runs as the user (`runuser -u <user>`) with a clean environment, never as root. airstack
+reads the shims as the user too, so root never opens a file in a user's home.
 
 ## Alerts and the daily report
 
@@ -78,6 +79,13 @@ pmg always runs as the user (`runuser -u <user>`) with a clean environment, neve
 | Daily report (`host_alerter_report`) | `airstack machine plugin --checks --deep` | The shim check and `pmg setup doctor`. Problems show with their fix. Passed checks join the summary line. |
 
 Auto repair never sets pmg up for a user who has no shims yet. Run `repair` for that.
+
+After a failed auto repair, the 15-minute run waits 6 hours before it tries again. The alert stays
+on meanwhile. pmg's own error goes to `logs/host_alerter.log`, not to the alert, so the alert text
+does not change between runs.
+
+`airstack machine check` and `airstack machine report` leave out `pmg setup doctor` (it is slow).
+Run `airstack machine plugin airstack/pmg doctor` for it.
 
 To turn plugin checks off in the alerter, set `PLUGIN_CHECKS: "false"` in the cron's `env:`.
 

@@ -60,7 +60,6 @@ These commands change nothing (except: `config diff` saves box edits in the hist
 | `config diff [<unit>] [--since <rev>]` | Box edits since the last deploy (or since `<rev>`), redacted. Without a unit: all units. |
 | `history [<unit>] [-n N]` | The config history: deploys, box edits, rollbacks. `-n`: number of entries (default 20). |
 
-| `plugin [<ref> <command>]` | Node commands of plugins, for example `plugin airstack/pmg check`. See [Plugin commands](#plugin-commands). |
 
 Notes:
 
@@ -79,6 +78,7 @@ These commands change the machine.
 | `apply <unit>` | Saves box edits, then runs `docker compose up -d --remove-orphans`. Use it after you edit a managed file on the machine. |
 | `restart <unit> [<service>]` | `docker compose restart` (all services, or one). |
 | `rollback <unit> [<rev>]` | Restores the managed files of the unit from a history commit, then runs `docker compose up -d`. Default `<rev>`: the last deploy. |
+| `plugin [<ref> <command>]` | Node commands of plugins, for example `plugin airstack/pmg check`. Some only read, some change the machine. See [Plugin commands](#plugin-commands). |
 
 `rollback` saves the live files first (`box edit (before rollback)`), so you can undo the
 rollback. Then it commits `rollback to <rev>`.
@@ -112,9 +112,10 @@ directory. Only built-in plugins can have node commands.
 
 | Plugin | Commands | Docs |
 |---|---|---|
-| `airstack/pmg` | `check` (reads), `doctor` (reads), `repair` (changes the user's pmg shims) | [PMG.md](../PMG.md) |
+| `airstack/pmg` | `check` (reads), `doctor` (pmg installs its test packages as the user), `repair` (changes the user's pmg shims) | [PMG.md](../PMG.md) |
 
-`check` also shows the fast plugin checks when the machine has no `host_alerter_report` cron.
+`check` and `report` show the fast plugin checks only. They leave out the slow ones (`--deep`, for
+example `pmg setup doctor`), so they stay quick. The daily report cron runs the slow ones.
 
 ## Config history
 

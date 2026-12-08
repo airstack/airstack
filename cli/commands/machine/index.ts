@@ -23,13 +23,13 @@ Read (change nothing):
   config read <unit> [<file>]    list managed files, or show one with secrets redacted
   config diff [<unit>] [--since <rev>]   box edits since the last deploy (redacted)
   history [<unit>] [-n N]        config history (deploys, box edits, rollbacks)
-  plugin [<ref> <command>]       plugin commands, e.g. plugin airstack/pmg check (some repair)
 
 Repair (change the machine):
   snapshot [<unit>]              save box edits in the config history now
   apply <unit>                   save box edits, then docker compose up -d
   restart <unit> [service]       docker compose restart
   rollback <unit> [<rev>]        restore managed files (default: the last deploy), then up -d
+  plugin [<ref> <command>]       plugin commands, e.g. plugin airstack/pmg check (check reads; repair changes)
 
 Units: "machine" for the machine unit, else the stack instance name.
 Non-root users need sudo, or membership in the ${ADMIN_GROUP} group.`

@@ -93,9 +93,9 @@ export function checkCmd(info: NodeInfo, args: string[], out: Output): number {
 }
 
 /** Plugin checks into `out`: problems and their fixes always, ok lines only with -v. */
-function pluginChecks(info: NodeInfo, verbose: boolean, out: Output): void {
+export function pluginChecks(info: NodeInfo, verbose: boolean, out: Output, manifestDir?: string): void {
   const tmp = new Output(() => {})
-  pluginCmd(info, ['--checks'], tmp)
+  pluginCmd(info, ['--checks'], tmp, manifestDir)
   let lastWasOk = false
   for (const line of tmp.lines) {
     const [kind, ...rest] = line.replace(/\x1b\[[0-9;]*m/g, '').split(/ +/)
@@ -136,9 +136,10 @@ export function parseReportChecks(text: string, verbose: boolean): { level: 'fai
 }
 
 function checkFromReport(c: { script: string; env?: string }, verbose: boolean, out: Output): number {
-  const r = runWithEnv(c.script, ['--report'], c.env, { REPORT_OUTPUT: 'stdout', REPORT_FULL: 'true' })
+  // PLUGIN_DEEP=false: no slow plugin checks (pmg setup doctor) here; the cron report runs them.
+  const r = runWithEnv(c.script, ['--report'], c.env, { REPORT_OUTPUT: 'stdout', REPORT_FULL: 'true', PLUGIN_DEEP: 'false' })
   if (r.code !== 0) {
-    out.fail(`checks failed to run: ${r.err.trim().split('\n').pop() ?? `exit ${r.code}`}`)
+    out.fail(`checks failed to run: ${r.err.trim().split('\n').pop() || `exit ${r.code}`}`)
     return EXIT.FAIL
   }
   for (const line of parseReportChecks(r.out, verbose)) {
@@ -157,9 +158,9 @@ export function reportCmd(info: NodeInfo, args: string[], out: Output): number {
     out.fail('no host report: this machine has no host_alerter_report cron (plugin airstack/cron)')
     return EXIT.FAIL
   }
-  const r = runWithEnv(c.script, ['--report'], c.env, { REPORT_OUTPUT: 'stdout', REPORT_FULL: String(args.includes('--full')) })
+  const r = runWithEnv(c.script, ['--report'], c.env, { REPORT_OUTPUT: 'stdout', REPORT_FULL: String(args.includes('--full')), PLUGIN_DEEP: 'false' })
   if (r.code !== 0) {
-    out.fail(`report failed: ${r.err.trim().split('\n').pop() ?? `exit ${r.code}`}`)
+    out.fail(`report failed: ${r.err.trim().split('\n').pop() || `exit ${r.code}`}`)
     return EXIT.FAIL
   }
   out.info(r.out.trimEnd())

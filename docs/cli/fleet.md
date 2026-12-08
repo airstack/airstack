@@ -295,8 +295,8 @@ Built-in plugin commands:
 | `airstack/backup` | see `airstack/backup --help` |
 
 The old form `fleet plugin <machine> <command>` (for example `cf-tunnel verify`) still works when
-exactly one plugin of the machine has that command. It prints a `warn` line with the new form and
-exits 1. When several plugins have the command, it fails, lists them and runs nothing (before, it
+exactly one plugin of the machine has that command. It prints a `warn` line with the new form. The
+exit code stays 0, so scripts keep working. When several plugins have the command, it fails, lists them and runs nothing (before, it
 ran the first one).
 
 When the plugin does not exist, airstack lists the plugin commands of that machine and exits 3.

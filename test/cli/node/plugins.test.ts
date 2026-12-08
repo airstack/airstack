@@ -5,6 +5,7 @@ import { Output } from '../../../cli/lib/output'
 import { enabledPlugins, nodeModule, parseManifest } from '../../../cli/node/plugins'
 import type { NodeInfo } from '../../../cli/node/units'
 import { pluginCmd } from '../../../cli/commands/machine/plugin'
+import { pluginChecks } from '../../../cli/commands/machine/read'
 import { machineUnit, makeRoot, stackUnit } from './helpers'
 
 describe('parseManifest', () => {
@@ -97,10 +98,20 @@ describe('airstack machine plugin', () => {
     const r = run(['--checks'])
     expect(r.code).toBe(2)
     expect(r.text).toMatch(/^fail pmg \(nosuchuser-c3\): no such user/m)
+    expect(r.text.split('\n').pop()).toBe('checks done')
+  })
+
+  it('machine check (no report cron): plugin problems with their fix; ok lines only with -v', () => {
+    manifest('airstack', 'AIRSTACK_PLUGINS=airstack/pmg\nPMG_USERS=nosuchuser-d4\n')
+    const lines: string[] = []
+    const out = new Output((l) => lines.push(l))
+    pluginChecks(info, false, out, manifests)
+    expect(lines).toEqual(['fail pmg (nosuchuser-d4): no such user on this machine'])
+    expect(out.code()).toBe(2)
   })
 
   it('--checks with no plugin checks prints nothing and exits 0', () => {
     manifest('airstack', 'AIRSTACK_PLUGINS=airstack/cron\n')
-    expect(run(['--checks'])).toEqual({ code: 0, text: '' })
+    expect(run(['--checks'])).toEqual({ code: 0, text: 'checks done' })
   })
 })

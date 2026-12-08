@@ -15,7 +15,7 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
   (`AIRSTACK_PLUGINS` in `/etc/airstack/stacks/<project>.env`).
 - `airstack fleet plugin <machine> <ref> [args]` names the plugin by its ref, for example
   `airstack/cloudflare verify`. The old form `fleet plugin <machine> cf-tunnel verify` still works
-  with a warning (exit 1) when exactly one plugin has that command. When several plugins (or one
+  with a warning (exit 0) when exactly one plugin has that command. When several plugins (or one
   plugin in several units) have it, airstack now fails and lists them. Before, it ran the first
   match. `--unit <name>` picks the unit.
 - `airstack secrets get <machine|_fleet> <NAME> [--copy]` prints one secret value (issue #30).

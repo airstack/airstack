@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Output } from '../../../cli/lib/output'
 import { configWarnings, DEFAULT_BIN, parseConfig, register } from '../../../cli/plugins/pmg/index'
-import { makeNode, parseDoctor, pmgVersion, shimState, SHIM_SUBDIR, type PmgSys, type RunResult } from '../../../cli/plugins/pmg/node'
+import { makeNode, parseDoctor, parseScan, pmgVersion, RETRY_MS, SCAN_SCRIPT, shimState, SHIM_SUBDIR, type PmgSys, type RunResult } from '../../../cli/plugins/pmg/node'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, chmodSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { DeployContext, NodeCommandContext } from '../../../cli/types'
 
 const BREW = '/home/linuxbrew/.linuxbrew'
@@ -22,6 +26,8 @@ function fakeSys(opts: { installed?: string; shimsFor?: string | null; users?: s
   const execs = new Set<string>()
   const links = new Map<string, string>()
   const calls: string[][] = []
+  const state = new Map<string, string>()
+  let clock = 1_000_000_000_000
   const users = opts.users ?? ['devuser']
   const home = (u: string) => `/home/${u}`
   const writeShims = (u: string, bin: string) => { for (const pm of PMS) files.set(`${home(u)}/${SHIM_SUBDIR}/${pm}`, shim(bin, pm)) }
@@ -38,12 +44,22 @@ function fakeSys(opts: { installed?: string; shimsFor?: string | null; users?: s
       }
       return { code: 0, out: opts.doctor ?? '', err: '' }
     },
-    listDir: (dir) => { const k = [...files.keys()].filter((f) => f.startsWith(dir + '/')).map((f) => f.slice(dir.length + 1)).sort(); return k.length ? k : undefined },
-    readFile: (f) => files.get(f),
+    scanShims(_u, _pw, dir) {
+      const names = [...files.keys()].filter((f) => f.startsWith(dir + '/')).map((f) => f.slice(dir.length + 1)).sort()
+      if (!names.length) return undefined
+      return names.map((name) => {
+        const bin = files.get(`${dir}/${name}`)!.match(/^PMG_BIN='([^']*)'/m)?.[1] ?? ''
+        const exec = Boolean(bin) && sys.isExec(bin)
+        return { name, bin, exec, real: exec ? sys.realpath(bin)! : '' }
+      })
+    },
     isExec: (f) => execs.has(links.get(f) ?? f),
     realpath: (f) => { const t = links.get(f) ?? f; return execs.has(t) ? t : undefined },
+    readState: (f) => state.get(f),
+    writeState: (f, t) => { if (t === undefined) state.delete(f); else state.set(f, t) },
+    now: () => clock,
   }
-  return { sys, calls, files }
+  return { sys, calls, files, state, tick: (ms: number) => { clock += ms } }
 }
 
 function ctxFor(manifest: Record<string, string>) {
@@ -184,7 +200,29 @@ describe('pmg node commands and check', () => {
     const f = fakeSys({ installed: '0.38.0', shimsFor: cask('0.37.0'), install: () => ({ code: 1, out: '', err: 'boom\npermission denied' }) })
     const c = ctxFor(M({ PMG_REPAIR: 'true' }))
     makeNode(f.sys).check!(c.ctx, { autoRepair: true, deep: false })
-    expect(c.text()).toMatch(/^fail pmg \(devuser\): pmg setup install did not fix the shims \(exit 1: permission denied\)\. shims name a pmg that is gone/m)
+    // Steady alert text (no pmg output in it); the reason goes on an info line for the cron log.
+    expect(c.text()).toMatch(/^fail pmg \(devuser\): pmg setup install did not fix the shims\. shims name a pmg that is gone/m)
+    expect(c.text()).toMatch(/^ {5}pmg \(devuser\): pmg setup install: permission denied$/m)
+  })
+
+  it('after a failed auto repair it waits 6 hours; a good state clears the wait', () => {
+    let ok = false
+    const f = fakeSys({ installed: '0.38.0', shimsFor: cask('0.37.0'), install: (u) => (ok ? (f.files.set(`/home/${u}/${SHIM_SUBDIR}/npm`, shim(DEFAULT_BIN, 'npm')), PMS.forEach((pm) => f.files.set(`/home/${u}/${SHIM_SUBDIR}/${pm}`, shim(DEFAULT_BIN, pm))), { code: 0, out: '', err: '' }) : { code: 1, out: '', err: 'nope' }) })
+    const m = M({ PMG_REPAIR: 'true', STATE_DIR: '/state' })
+    const node = makeNode(f.sys)
+    node.check!(ctxFor(m).ctx, { autoRepair: true, deep: false })
+    expect(f.calls.length).toBe(1)
+    expect(f.state.get('/state/pmg/repair-failed-devuser')).toBeDefined()
+    f.tick(RETRY_MS - 1)
+    const c = ctxFor(m)
+    node.check!(c.ctx, { autoRepair: true, deep: false })
+    expect(f.calls.length).toBe(1)
+    expect(c.text()).toMatch(/Auto repair failed less than 6 hours ago$/m)
+    f.tick(1)
+    ok = true
+    node.check!(ctxFor(m).ctx, { autoRepair: true, deep: false })
+    expect(f.calls.length).toBe(2)
+    expect(f.state.has('/state/pmg/repair-failed-devuser')).toBe(false)
   })
 
   it('repair command: sets up missing shims too, and leaves good ones alone', () => {
@@ -242,5 +280,40 @@ describe('pmg doctor', () => {
     makeNode(f.sys).check!(c.ctx, { autoRepair: false, deep: true })
     expect(f.calls).toEqual([['devuser', DEFAULT_BIN, 'setup', 'doctor', '--json']])
     expect(c.text().split('\n')).toEqual(['ok   pmg (devuser): 6 shims use pmg 0.38.0', 'ok   pmg doctor (devuser): protected, 1 checks passed (pmg 0.38.0)'])
+  })
+})
+
+describe('pmg shim scan script (runs as the user)', () => {
+  let dir: string
+  beforeEach(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), 'pmg-scan-'))) })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  const scan = (d: string) => {
+    const r = spawnSync('/bin/sh', ['-c', SCAN_SCRIPT, 'sh', d], { encoding: 'utf-8', timeout: 5000 })
+    return parseScan({ code: r.status ?? 1, out: r.stdout ?? '', err: r.stderr ?? '' })
+  }
+
+  it('reads PMG_BIN, tests it, resolves links; skips FIFOs, devices and dot files', () => {
+    const shims = join(dir, 'bin')
+    mkdirSync(shims)
+    const real = join(dir, 'pmg-0.38.0')
+    writeFileSync(real, '#!/bin/sh\n')
+    chmodSync(real, 0o755)
+    symlinkSync(real, join(dir, 'pmg'))
+    writeFileSync(join(shims, 'npm'), shim(join(dir, 'pmg'), 'npm'))
+    writeFileSync(join(shims, 'pip'), shim(join(dir, 'gone', 'pmg'), 'pip'))
+    writeFileSync(join(shims, 'odd'), '#!/bin/sh\nexec pmg odd\n')
+    writeFileSync(join(shims, '.hidden'), shim(real, 'x'))
+    symlinkSync('/dev/zero', join(shims, 'zero'))
+    execFileSync('mkfifo', [join(shims, 'fifo')])
+    expect(scan(shims)).toEqual([
+      { name: 'npm', bin: join(dir, 'pmg'), exec: true, real },
+      { name: 'odd', bin: '', exec: false, real: '' },
+      { name: 'pip', bin: join(dir, 'gone', 'pmg'), exec: false, real: '' },
+    ])
+  })
+
+  it('no directory: undefined; empty directory: no shims', () => {
+    expect(scan(join(dir, 'nope'))).toBeUndefined()
+    expect(scan(dir)).toEqual([])
   })
 })

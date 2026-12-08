@@ -102,5 +102,7 @@ function runChecks(enabled: EnabledPlugin[], args: string[], out: Output, info: 
       out.fail(`${e.ref}: check crashed: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
+  // End marker: host_alerter.sh treats output without it as "did not run" (a crash also exits 1).
+  out.info('checks done')
   return out.code()
 }

@@ -286,5 +286,5 @@ async function pluginCmd(fleet: Fleet, args: string[], out: Output): Promise<num
       return relative(process.cwd(), secretsFile(fleet.root, m.name))
     },
   })
-  return pick.deprecated ? EXIT.WARN : EXIT.OK
+  return EXIT.OK // the old form only warns: scripts with set -e keep working
 }

@@ -20,8 +20,8 @@ describe('host_alerter.sh plugin checks', () => {
   afterEach(() => rmSync(root, { recursive: true, force: true }))
 
   /** Fake airstack: logs its args, prints OUT, exits CODE. */
-  function fake(out: string, code = 0) {
-    writeFileSync(join(root, 'out.txt'), out)
+  function fake(out: string, code = 0, done = true) {
+    writeFileSync(join(root, 'out.txt'), out + (done ? 'checks done\n' : ''))
     writeFileSync(join(root, 'bin', 'airstack'), `#!/bin/bash\necho "$*" >> "${root}/calls.log"\ncat "${root}/out.txt"\nexit ${code}\n`)
     chmodSync(join(root, 'bin', 'airstack'), 0o755)
   }
@@ -52,6 +52,29 @@ describe('host_alerter.sh plugin checks', () => {
     const out = sh(`alerts=(); plugin_alerts; echo "n=\${#alerts[@]}"`)
     expect(out).toMatch(/plugin: pmg \(devuser\): repaired the shims/)
     expect(out).toMatch(/n=0$/m)
+  })
+
+  it('exit 1 with no end marker (a crash) is "failed to run", not silence', () => {
+    fake('', 1, false)
+    expect(alerts()).toEqual(['⚠️ Plugin checks failed to run (sudo airstack machine plugin --checks)'])
+  })
+
+  it('an airstack too old for machine plugin counts as off', () => {
+    fake('fail unknown: machine plugin\n->   airstack machine --help\n', 3, false)
+    expect(alerts()).toEqual([])
+  })
+
+  it('detail lines (5 spaces) go to the cron log, not to alerts', () => {
+    fake('fail pmg (devuser): pmg setup install did not fix the shims. x\n     pmg (devuser): pmg setup install: boom\n', 2)
+    const out = sh(`alerts=(); plugin_alerts; printf 'A|%s\\n' "\${alerts[@]}"`)
+    expect(out).toMatch(/plugin: pmg \(devuser\): pmg setup install: boom/)
+    expect(out).toMatch(/^A\|🔴 pmg \(devuser\): pmg setup install did not fix the shims\. x$/m)
+  })
+
+  it('PLUGIN_DEEP=false leaves out --deep in the report', () => {
+    fake('')
+    sh('plugin_report', { PLUGIN_DEEP: 'false' })
+    expect(calls()).toEqual(['machine plugin --checks'])
   })
 
   it('a crash (exit > 2) is one steady alert; no binary or PLUGIN_CHECKS=false is silence', () => {

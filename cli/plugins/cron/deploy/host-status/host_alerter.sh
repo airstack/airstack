@@ -14,7 +14,8 @@
 #   SECURITY_SAMPLE (true): the 15-minute run also records outbound connections (host_security.sh --sample)
 #   All SECURITY_* knobs of host_security.sh pass through (SECURITY_SKIP, SECURITY_PUBLIC_PORTS, ...).
 # Plugins: PLUGIN_CHECKS (true): run `airstack machine plugin --checks` (both modes; 15-minute run
-#   with --auto-repair, report with --deep). PLUGIN_TIMEOUT (300 s). AIRSTACK_BIN (/usr/local/bin/airstack).
+#   with --auto-repair, report with --deep unless PLUGIN_DEEP=false). PLUGIN_TIMEOUT (300 s).
+#   AIRSTACK_BIN (/usr/local/bin/airstack).
 # Cron env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 #
 # NOTE: Linux-only — uses /proc/meminfo, df --output, md5sum, stat -c
@@ -316,7 +317,8 @@ join_lines() { local IFS=';'; printf '%s' "$*" | sed 's/;/; /g'; }
 # Checks of built-in plugins (airstack/pmg, …) through `airstack machine plugin --checks`. Its lines
 # start with ok / warn / fail; a "->" line is the fix for the problem line before it.
 # PLUGIN_CHECKS=false turns them off. AIRSTACK_BIN: the airstack binary (/usr/local/bin/airstack).
-# plugin_checks ARGS... -> PLUGIN_OUT. Returns 0 ran, 1 failed to run, 2 off (or no airstack binary).
+# plugin_checks ARGS... -> PLUGIN_OUT. Returns 0 ran, 1 failed to run, 2 off (no airstack binary, or
+# one too old to have `machine plugin`). A run that ran ends with the line "checks done".
 plugin_checks() {
   local bin="${AIRSTACK_BIN:-/usr/local/bin/airstack}" rc=0
   PLUGIN_OUT=""
@@ -326,7 +328,9 @@ plugin_checks() {
   else
     PLUGIN_OUT=$(NO_COLOR=1 "$bin" machine plugin --checks "$@" 2>/dev/null) || rc=$?
   fi
-  (( rc <= 2 )) || return 1   # 0 ok, 1 warnings, 2 failures; anything else means it did not run
+  [[ "$PLUGIN_OUT" == *"unknown: machine plugin"* ]] && return 2
+  # 0 ok, 1 warnings, 2 failures. Anything else, or no end marker (a crash also exits 1): did not run.
+  (( rc <= 2 )) && [[ "${PLUGIN_OUT##*$'\n'}" == "checks done" ]] || return 1
   return 0
 }
 
@@ -344,16 +348,19 @@ plugin_alerts() {
       "fail "*) alerts+=("🔴 ${line#fail }") ;;
       "warn "*) alerts+=("⚠️ ${line#warn }") ;;
       "ok "*repaired*) echo "$(date -Iseconds) plugin: ${line#ok   }" ;;
+      "     "*) echo "$(date -Iseconds) plugin: ${line#     }" ;;   # details (e.g. pmg's own error)
     esac
   done <<<"$PLUGIN_OUT"
   return 0
 }
 
 # Daily report: every line joins the report (problems with their fix, passes in the summary).
-# --deep adds the slow checks (pmg setup doctor). Needs lib/report.sh.
+# --deep adds the slow checks (pmg setup doctor); PLUGIN_DEEP=false leaves them out (airstack machine
+# check and report set it, so they stay fast). Needs lib/report.sh.
 plugin_report() {
-  local line rest rc=0 last=""
-  plugin_checks --deep || rc=$?
+  local line rest rc=0 last="" deep=()
+  [[ "${PLUGIN_DEEP:-true}" == true ]] && deep=(--deep)
+  plugin_checks ${deep[@]+"${deep[@]}"} || rc=$?
   case $rc in
     2) return 0 ;;
     1) report_problem "⚠️" "Plugin checks failed to run" "" "sudo airstack machine plugin --checks --deep"; return 0 ;;
