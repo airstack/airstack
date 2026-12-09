@@ -146,7 +146,7 @@ swap_alert() {  # SWAP_RATE_MB (MB per minute moved to or from swap; -1 = unknow
 swap_rate() {
   local prev_t="" prev_in="" prev_out="" prev_rate="" secs
   SWAP_RATE_MB=-1
-  read -r prev_t prev_in prev_out prev_rate < "$1" 2>/dev/null || true
+  { read -r prev_t prev_in prev_out prev_rate < "$1"; } 2>/dev/null || true
   if [[ "$prev_t" =~ ^[0-9]+$ && "$prev_in" =~ ^[0-9]+$ && "$prev_out" =~ ^[0-9]+$ ]]; then
     secs=$(( $2 - prev_t ))
     if (( secs < 60 )); then
