@@ -9,7 +9,7 @@
  *   doctor  `pmg setup doctor --json` as each user (it installs test packages: slow, uses network)
  *   repair  `pmg setup install` as each user whose shims are missing, broken or stale
  *
- * pmg always runs as the user, never as root. The shims are read as the user too: root never opens
+ * pmg always runs as the user, never as root, through the user's login shell (doctor checks PATH). The shims are read as the user too: root never opens
  * a file in a user's home. Settings come from the machine manifest only.
  */
 
@@ -42,8 +42,11 @@ export interface ShimInfo {
 /** The system calls the commands make. Tests replace them. */
 export interface PmgSys {
   passwd(user: string): { home: string; shell: string } | undefined
-  /** Run argv as the user (never as root), with a clean env. */
-  runAs(user: string, pw: { home: string; shell: string }, argv: string[], timeoutMs: number): RunResult
+  /**
+   * Run argv as the user (never as root), with a clean env. login: through the user's login shell
+   * (-l -i -c), so pmg sees the PATH, aliases and tools the user sees (shims first, nvm, …).
+   */
+  runAs(user: string, pw: { home: string; shell: string }, argv: string[], timeoutMs: number, login?: boolean): RunResult
   /**
    * The user's shims, read AS THE USER (the files are the user's: root must not open them).
    * undefined: no shim directory.
@@ -106,16 +109,31 @@ function safeStateDir(create = false): boolean {
   }
 }
 
+const SAFE_ARG = /^[\w./+:=@-]+$/
+
+/**
+ * argv run by the user's login shell: `<shell> -l -i -c "exec 'a' 'b'"`. Plain single quotes mean
+ * the same in sh, bash, zsh, ksh, fish and csh, because the arguments hold no quote or backslash
+ * (the bin path is checked by the plugin config; the rest are fixed words). Unknown shells
+ * (nologin, …) fall back to /bin/sh.
+ */
+export function loginArgv(shell: string, argv: string[]): string[] {
+  for (const a of argv) if (!SAFE_ARG.test(a)) throw new Error(`unsafe argument for a login shell: ${a}`)
+  const sh = /(^|\/)(bash|zsh|ksh|mksh|sh|dash|fish|tcsh|csh)$/.test(shell) ? shell : '/bin/sh'
+  return [sh, '-l', '-i', '-c', `exec ${argv.map((a) => `'${a}'`).join(' ')}`]
+}
+
 export const realSys: PmgSys = {
   passwd(user) {
     const r = spawnSync('getent', ['passwd', user], { encoding: 'utf-8' })
     const f = (r.stdout ?? '').trim().split(':')
     return r.status === 0 && f.length >= 7 && f[5] ? { home: f[5], shell: f[6] || '/bin/sh' } : undefined
   },
-  runAs(user, pw, argv, timeoutMs) {
-    const env = [`HOME=${pw.home}`, `USER=${user}`, `LOGNAME=${user}`, `SHELL=${pw.shell}`, `PATH=${dirname(argv[0])}:/usr/local/bin:/usr/bin:/bin`]
-    const r = spawnSync('runuser', ['-u', user, '--', 'env', '-i', ...env, ...argv], {
-      encoding: 'utf-8', timeout: timeoutMs, cwd: pw.home, maxBuffer: 16 * 1024 * 1024,
+  runAs(user, pw, argv, timeoutMs, login = false) {
+    const env = [`HOME=${pw.home}`, `USER=${user}`, `LOGNAME=${user}`, `SHELL=${pw.shell}`, 'TERM=dumb', `PATH=${dirname(argv[0])}:/usr/local/bin:/usr/bin:/bin`]
+    const cmd = login ? loginArgv(pw.shell, argv) : argv
+    const r = spawnSync('runuser', ['-u', user, '--', 'env', '-i', ...env, ...cmd], {
+      encoding: 'utf-8', timeout: timeoutMs, cwd: pw.home, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
     })
     return { code: r.status ?? 1, out: r.stdout ?? '', err: r.stderr ?? (r.error ? String(r.error) : '') }
   },
@@ -221,7 +239,7 @@ function repairUser(sys: PmgSys, ctx: NodeCommandContext, user: string, bin: str
   const pw = sys.passwd(user)
   const before = shimState(sys, user, bin)
   if (!pw || !before.repairable) return { state: before, fixed: false }
-  const r = sys.runAs(user, pw, [bin, 'setup', 'install'], 120_000)
+  const r = sys.runAs(user, pw, [bin, 'setup', 'install'], 120_000, true)
   const after = shimState(sys, user, bin)
   if (after.kind === 'ok') return { state: { ...after, detail: `repaired the shims with pmg setup install (${after.detail})` }, fixed: true }
   const why = (r.err || r.out).trim().split('\n').pop() || `exit ${r.code}`
@@ -240,7 +258,11 @@ export interface DoctorLine { level: 'ok' | 'warn' | 'fail'; text: string; fix?:
 export function parseDoctor(user: string, json: string): DoctorLine[] {
   const title = `pmg doctor (${user})`
   let doc: DoctorDoc
-  try { doc = JSON.parse(json) as DoctorDoc } catch { return [{ level: 'warn', text: `${title}: pmg setup doctor --json gave no JSON` }] }
+  // A login shell's rc files can print text around the JSON. pmg prints it pretty: the object
+  // starts with a line "{" and ends with the first line "}" after it (inner lines are indented).
+  const m = json.match(/^\{[ \t]*$[\s\S]*?^\}[ \t]*$/m)
+  const body = m ? m[0] : json.slice(Math.max(0, json.indexOf('{')), json.lastIndexOf('}') + 1)
+  try { doc = JSON.parse(body) as DoctorDoc } catch { return [{ level: 'warn', text: `${title}: pmg setup doctor --json gave no JSON` }] }
   if (doc.schema_version !== 1) return [{ level: 'warn', text: `${title}: unknown doctor schema_version ${doc.schema_version ?? 'none'} (airstack reads 1)` }]
   const out: DoctorLine[] = []
   const checks = Array.isArray(doc.checks) ? doc.checks : []
@@ -262,7 +284,7 @@ function doctorUser(sys: PmgSys, ctx: NodeCommandContext, user: string, bin: str
   const pw = sys.passwd(user)
   if (!pw) { ctx.out.fail(`pmg doctor (${user}): no such user on this machine`); return }
   if (!sys.isExec(bin)) { ctx.out.fail(`pmg doctor (${user}): pmg is not installed at ${bin}`); return }
-  const r = sys.runAs(user, pw, [bin, 'setup', 'doctor', '--json'], 120_000)
+  const r = sys.runAs(user, pw, [bin, 'setup', 'doctor', '--json'], 120_000, true)
   // doctor exits non-zero when a check fails; the JSON still tells which.
   for (const l of parseDoctor(user, r.out)) {
     if (l.level === 'ok') ctx.out.ok(l.text)

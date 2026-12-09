@@ -68,7 +68,9 @@ airstack machine plugin airstack/pmg repair    # pmg setup install as each user 
 | `doctor` | Runs `pmg setup doctor --json` as each user. Each `fail` or `warn` check becomes a line with pmg's fix. `off` checks (optional hardening) are skipped. The shim check is skipped too, because `check` covers it. An unknown `schema_version` gives one warning. | Nothing in airstack. pmg installs known test packages to prove it blocks them. |
 | `repair` | Runs `pmg setup install` as each user whose shims are missing, broken or stale, then checks again. | The user's shims and pmg's shell setup. |
 
-pmg always runs as the user (`runuser -u <user>`) with a clean environment, never as root. airstack
+pmg always runs as the user (`runuser -u <user>`), never as root. `doctor` and `repair` run through
+the user's login shell (`-l -i -c`), so pmg sees the user's own `PATH` (shims first, nvm, …). A
+`doctor` with a bare `PATH` would report false failures, for example "Shim directory not in PATH". airstack
 reads the shims as the user too, so root never opens a file in a user's home.
 
 ## Alerts and the daily report

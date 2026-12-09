@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Output } from '../../../cli/lib/output'
 import { configWarnings, DEFAULT_BIN, parseConfig, register } from '../../../cli/plugins/pmg/index'
-import { makeNode, parseDoctor, parseScan, pmgVersion, RETRY_MS, SCAN_SCRIPT, shimState, SHIM_SUBDIR, type PmgSys, type RunResult } from '../../../cli/plugins/pmg/node'
+import { loginArgv, makeNode, parseDoctor, parseScan, pmgVersion, RETRY_MS, SCAN_SCRIPT, shimState, SHIM_SUBDIR, type PmgSys, type RunResult } from '../../../cli/plugins/pmg/node'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, chmodSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -35,8 +35,8 @@ function fakeSys(opts: { installed?: string; shimsFor?: string | null; users?: s
   if (opts.shimsFor !== null) for (const u of users) writeShims(u, opts.shimsFor ?? DEFAULT_BIN)
   const sys: PmgSys = {
     passwd: (u) => (users.includes(u) ? { home: home(u), shell: '/bin/bash' } : undefined),
-    runAs(user, _pw, argv) {
-      calls.push([user, ...argv])
+    runAs(user, _pw, argv, _t, login) {
+      calls.push([user, ...argv, ...(login ? ['login'] : [])])
       if (argv[1] === 'setup' && argv[2] === 'install') {
         if (opts.install) return opts.install(user)
         writeShims(user, DEFAULT_BIN) // what pmg does when the brew link is trusted
@@ -197,7 +197,7 @@ describe('pmg node commands and check', () => {
     const on = fakeSys({ installed: '0.38.0', shimsFor: cask('0.37.0') })
     const c2 = ctxFor(M({ PMG_REPAIR: 'true' }))
     makeNode(on.sys).check!(c2.ctx, { autoRepair: true, deep: false })
-    expect(on.calls).toEqual([['devuser', DEFAULT_BIN, 'setup', 'install']])
+    expect(on.calls).toEqual([['devuser', DEFAULT_BIN, 'setup', 'install', 'login']])
     expect(c2.text()).toBe('ok   pmg (devuser): repaired the shims with pmg setup install (6 shims use pmg 0.38.0)')
     expect(c2.out.code()).toBe(0)
 
@@ -249,7 +249,7 @@ describe('pmg node commands and check', () => {
     f.files.set(`/home/b2/${SHIM_SUBDIR}/npm`, shim(DEFAULT_BIN, 'npm'))
     const c = ctxFor(M({ PMG_USERS: 'a1 b2' }))
     expect(makeNode(f.sys).commands!.repair.run([], c.ctx)).toBe(0)
-    expect(f.calls).toEqual([['a1', DEFAULT_BIN, 'setup', 'install']])
+    expect(f.calls).toEqual([['a1', DEFAULT_BIN, 'setup', 'install', 'login']])
     expect(c.text()).toMatch(/^ok +pmg \(a1\): repaired the shims/m)
     expect(c.text()).toMatch(/^ok +pmg \(b2\): nothing to repair/m)
   })
@@ -259,6 +259,37 @@ describe('pmg node commands and check', () => {
     expect(makeNode(fakeSys({}).sys).commands!.check.run([], c.ctx)).toBe(2)
     expect(c.text()).toMatch(/no users in the machine manifest/)
   })
+})
+
+describe('loginArgv', () => {
+  it('builds one simply-quoted command; unknown shells fall back to /bin/sh; unsafe args throw', () => {
+    expect(loginArgv('/bin/bash', ['/x/pmg', 'setup', 'doctor', '--json'])).toEqual(['/bin/bash', '-l', '-i', '-c', "exec '/x/pmg' 'setup' 'doctor' '--json'"])
+    expect(loginArgv('/usr/sbin/nologin', ['/x/pmg'])[0]).toBe('/bin/sh')
+    expect(() => loginArgv('/bin/bash', ["/x/p'mg"])).toThrow(/unsafe argument/)
+  })
+
+  // The real thing: a login + interactive shell, no TTY, stdin closed, rc files that print text.
+  const shells = ['/bin/bash', '/bin/zsh', '/bin/sh', '/bin/dash', '/usr/bin/fish', '/opt/homebrew/bin/fish'].filter((s) => spawnSync('test', ['-x', s]).status === 0)
+  for (const sh of shells) {
+    it(`${sh}: runs argv as-is and the doctor JSON survives rc output`, () => {
+      const home = mkdtempSync(join(tmpdir(), 'pmg-login-'))
+      try {
+        for (const rc of ['.profile', '.bash_profile', '.bashrc', '.zshrc', '.zprofile']) writeFileSync(join(home, rc), 'echo "welcome {to} the box"\n')
+        mkdirSync(join(home, '.config', 'fish'), { recursive: true })
+        writeFileSync(join(home, '.config', 'fish', 'config.fish'), 'echo "welcome {to} the box"\n')
+        const tool = join(home, 'fakepmg')
+        writeFileSync(tool, `#!/bin/sh\nprintf '{\\n  "schema_version": 1,\\n  "checks": [{"name": "a", "status": "pass"}],\\n  "args": "%s"\\n}\\n' "$*"\necho "bye }"\n`)
+        chmodSync(tool, 0o755)
+        const [cmd, ...args] = loginArgv(sh, [tool, 'setup', 'doctor', '--json'])
+        const r = spawnSync(cmd, args, { encoding: 'utf-8', timeout: 10_000, stdio: ['ignore', 'pipe', 'pipe'], env: { HOME: home, PATH: '/usr/bin:/bin', TERM: 'dumb', ZDOTDIR: home, XDG_CONFIG_HOME: join(home, '.config') } })
+        expect(r.status).toBe(0)
+        expect(parseDoctor('u', r.stdout)[0]).toMatchObject({ level: 'ok' })
+        expect(r.stdout).toContain('"args": "setup doctor --json"')
+      } finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    })
+  }
 })
 
 describe('pmg doctor', () => {
@@ -284,6 +315,10 @@ describe('pmg doctor', () => {
     ])
   })
 
+  it('reads the JSON when a login shell prints text around it', () => {
+    expect(parseDoctor('u', 'Welcome {friend}!\n' + JSON.stringify(JSON.parse(doc([pass('a')])), null, 2) + '\nbye }\n')[0]).toMatchObject({ level: 'ok' })
+  })
+
   it('not protected without a failed check still warns', () => {
     expect(parseDoctor('u', doc([pass('a')], { health: 'degraded', protected: false }))).toEqual([{ level: 'warn', text: 'pmg doctor (u): health is degraded, not protected' }])
   })
@@ -297,7 +332,7 @@ describe('pmg doctor', () => {
     const f = fakeSys({ installed: '0.38.0', doctor: doc([pass('config-file')]) })
     const c = ctxFor(M())
     makeNode(f.sys).check!(c.ctx, { autoRepair: false, deep: true })
-    expect(f.calls).toEqual([['devuser', DEFAULT_BIN, 'setup', 'doctor', '--json']])
+    expect(f.calls).toEqual([['devuser', DEFAULT_BIN, 'setup', 'doctor', '--json', 'login']])
     expect(c.text().split('\n')).toEqual(['ok   pmg (devuser): 6 shims use pmg 0.38.0', 'ok   pmg doctor (devuser): protected, 1 checks passed (pmg 0.38.0)'])
   })
 })
