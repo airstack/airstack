@@ -138,17 +138,27 @@ swap_alert() {  # SWAP_RATE_MB (MB per minute moved to or from swap; -1 = unknow
   (( SWAP_ACTIVITY_MB > 0 && $1 > SWAP_ACTIVITY_MB )) || return 0
   alerts+=("⚠️ Swap busy: more than ${SWAP_ACTIVITY_MB} MB per minute moved to or from swap. Memory is short")
 }
-# swap_rate STATE_FILE NOW PSWPIN PSWPOUT PAGE_KB -> SWAP_RATE_MB (MB per minute since the state
-# file's run; -1 = unknown: first run, reboot (counters went down), less than a minute). Saves the state.
+# swap_rate STATE_FILE NOW PSWPIN PSWPOUT PAGE_KB SAVE -> SWAP_RATE_MB: MB per minute moved to or from
+# swap since the saved run. -1 = unknown (first run, reboot: counters went down, bad state).
+# State: "epoch pswpin pswpout rate". Less than 60 s after the saved run (the daily report and the
+# 15-minute run share 9:30): the saved rate, and the state stays. SAVE=0 (--report) never writes,
+# so only the 15-minute run sets the interval.
 swap_rate() {
-  local prev_t="" prev_in="" prev_out=""
+  local prev_t="" prev_in="" prev_out="" prev_rate="" secs
   SWAP_RATE_MB=-1
-  read -r prev_t prev_in prev_out < "$1" 2>/dev/null || true
-  if [[ "$prev_t" =~ ^[0-9]+$ && "$prev_in" =~ ^[0-9]+$ && "$prev_out" =~ ^[0-9]+$ ]] \
-    && (( $2 - prev_t >= 60 && $3 >= prev_in && $4 >= prev_out )); then
-    SWAP_RATE_MB=$(( ($3 - prev_in + $4 - prev_out) * $5 / 1024 / (($2 - prev_t) / 60) ))
+  read -r prev_t prev_in prev_out prev_rate < "$1" 2>/dev/null || true
+  if [[ "$prev_t" =~ ^[0-9]+$ && "$prev_in" =~ ^[0-9]+$ && "$prev_out" =~ ^[0-9]+$ ]]; then
+    secs=$(( $2 - prev_t ))
+    if (( secs < 60 )); then
+      [[ "$prev_rate" =~ ^-?[0-9]+$ ]] && SWAP_RATE_MB=$prev_rate
+      return 0
+    fi
+    if (( $3 >= prev_in && $4 >= prev_out )); then
+      SWAP_RATE_MB=$(( ($3 - prev_in + $4 - prev_out) * $5 * 60 / 1024 / secs ))
+    fi
   fi
-  mkdir -p "$(dirname "$1")" 2>/dev/null && echo "$2 $3 $4" > "$1" 2>/dev/null || true
+  [[ "${6:-1}" == 1 ]] || return 0
+  mkdir -p "$(dirname "$1")" 2>/dev/null && echo "$2 $3 $4 $SWAP_RATE_MB" > "$1" 2>/dev/null || true
 }
 load_alert() {  # LOAD_INT LOAD_AVG CPU_COUNT
   [[ "$LOAD_ALERTS" == true ]] || return 0
@@ -157,7 +167,7 @@ load_alert() {  # LOAD_INT LOAD_AVG CPU_COUNT
 }
 # <<< resource-alerts
 
-swap_rate "$SWAP_STATE" "$now_s" "$swap_in" "$swap_out" "$page_kb"
+swap_rate "$SWAP_STATE" "$now_s" "$swap_in" "$swap_out" "$page_kb" "$($REPORT_MODE && echo 0 || echo 1)"
 swap_rate_mb=$SWAP_RATE_MB
 memory_alert "$mem_pct"
 swap_alert "$swap_rate_mb"

@@ -19,12 +19,12 @@ function alerts(calls: string, env: Record<string, string> = {}): string[] {
 }
 
 describe('host_alerter.sh swap_rate', () => {
-  const rate = (state: string, now: number, pin: number, pout: number) => {
+  const rate = (state: string, now: number, pin: number, pout: number, save = 1) => {
     const dir = mkdtempSync(join(tmpdir(), 'swap-rate-'))
     try {
       const f = join(dir, 'host-health', 'swap-counters')
       if (state) { mkdirSync(join(dir, 'host-health')); writeFileSync(f, state) }
-      const out = execFileSync('bash', ['-c', `set -euo pipefail\n${BLOCK}\nswap_rate "${f}" ${now} ${pin} ${pout} 4; echo "$SWAP_RATE_MB"; cat "${f}"`], { encoding: 'utf-8', env: { PATH: process.env.PATH ?? '' } })
+      const out = execFileSync('bash', ['-c', `set -euo pipefail\n${BLOCK}\nswap_rate "${f}" ${now} ${pin} ${pout} 4 ${save}; echo "$SWAP_RATE_MB"; cat "${f}" 2>/dev/null || echo none`], { encoding: 'utf-8', env: { PATH: process.env.PATH ?? '' } })
       return out.trim().split('\n')
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -33,13 +33,26 @@ describe('host_alerter.sh swap_rate', () => {
 
   it('MB per minute between runs (4 KB pages); saves the new counters', () => {
     // 15 minutes, 76800 pages in + 0 out = 300 MB -> 20 MB per minute
-    expect(rate('1000 100 50', 1900, 76900, 50)).toEqual(['20', '1900 76900 50'])
+    expect(rate('1000 100 50', 1900, 76900, 50)).toEqual(['20', '1900 76900 50 20'])
+  })
+
+  it('counts seconds, not whole minutes (119 s is not 1 minute)', () => {
+    // 119 s, 25600 pages = 100 MB -> 50 MB per minute (not 100)
+    expect(rate('1000 0 0', 1119, 25600, 0)[0]).toBe('50')
+  })
+
+  it('less than 60 s after the saved run: the saved rate, and the state stays', () => {
+    expect(rate('1000 100 50 33', 1030, 99999, 99999)).toEqual(['33', '1000 100 50 33'])
+  })
+
+  it('SAVE=0 (the daily report) reads but never writes', () => {
+    expect(rate('1000 100 50', 1900, 76900, 50, 0)).toEqual(['20', '1000 100 50'])
+    expect(rate('', 1900, 5, 5, 0)).toEqual(['-1', 'none'])
   })
 
   it('unknown (-1): first run, a reboot (counters went down), less than a minute, bad state', () => {
     expect(rate('', 1900, 5, 5)[0]).toBe('-1')
     expect(rate('1000 900 900', 1900, 5, 5)[0]).toBe('-1')
-    expect(rate('1000 1 1', 1030, 5, 5)[0]).toBe('-1')
     expect(rate('garbage', 1900, 5, 5)[0]).toBe('-1')
   })
 })
