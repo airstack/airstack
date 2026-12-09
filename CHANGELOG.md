@@ -4,6 +4,11 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
 
 ## Unreleased
 
+- `host_alerter`: `SWAP_ACTIVITY_MB` (off by default) alerts when the machine moves more than that
+  many MB per minute to or from swap (memory is short now). The daily report shows swap use and
+  swap activity. `LOAD_ALERTS: "false"` turns off the load-average alert, and the daily report then lists
+  load as a detail. Memory alerts now name a 5% range ("Memory above 90% used (about 90-95%)")
+  instead of the exact number, so a value that moves a little no longer sends a new message.
 - New built-in plugin `airstack/pmg` for [SafeDep pmg](https://github.com/safedep/pmg)
   (docs/PMG.md). It checks that each user's pmg shims point to the installed pmg. A Homebrew
   upgrade can delete the versioned path that the shims name, and then npm, pip, uv and the other

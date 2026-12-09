@@ -104,6 +104,22 @@ no heartbeat unless you set the URL.
 
 `host_alerter` runs every 15 minutes and checks disk, memory, load, Docker and container health.
 It sends a message only when the state changes, and a recovery message when all checks pass again.
+Alert texts hold no live number (memory names a range, "about 90-95%"), so a value that moves a
+little does not send a new message.
+
+Knobs in the cron's `env:` (set them on both `host_alerter` and `host_alerter_report`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `DISK_THRESHOLD` | `85` | Alert when `/` is more than this % used. |
+| `DISK_FREE_MIN_GB` | `0` (off) | Alert when `/` has less than this many GB free. |
+| `MEMORY_THRESHOLD` | `90` | Alert when more than this % of memory is in use. |
+| `SWAP_ACTIVITY_MB` | `0` (off) | Alert when the machine moves more than this many MB per minute to or from swap (measured between two runs). This means memory is short now. A swap that is only full is no alert: Linux keeps old idle pages there while memory is free. The daily report shows both. |
+| `LOAD_ALERTS` | `true` | `false`: no load-average alert. Use it on busy dev boxes, where high load is normal. The daily report then shows load as a detail line. |
+
+A memory value that moves back and forth across a 5% edge (for example 94% and 96%) still sends a
+new message each time.
+
 `host_alerter_report` sends the daily summary.
 
 Both also run the checks of built-in plugins (`airstack machine plugin --checks`), for example

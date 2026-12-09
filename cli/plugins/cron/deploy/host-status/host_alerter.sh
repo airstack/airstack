@@ -4,6 +4,9 @@
 #
 # Sources from .env: INSTALL_DIR, PROJECT_NAME, STATE_DIR, STACKS_MANIFEST_DIR
 # Optional env overrides: DISK_THRESHOLD (85), MEMORY_THRESHOLD (90),
+#   SWAP_ACTIVITY_MB (0 = off): alert when the machine moves more than this many MB per minute to or
+#     from swap (since the last run). Swap that is only full holds old idle pages and is no alert,
+#   LOAD_ALERTS (true): false = no load-average alert (busy dev boxes); the report shows load as a detail,
 #   DISK_FREE_MIN_GB (0 = off): alert when free space on / drops below this many GB,
 #   INODE_FREE_MIN_PCT (10): alert when free inodes on a watched mount drop below this %,
 #   ALERT_MOUNTS ("/ /tmp"): mounts watched for inodes and space (deduplicated by mount point)
@@ -39,6 +42,8 @@ source "${INSTALL_DIR}/plugins/cron/lib/stacks.sh"
 STATE_FILE="${STATE_DIR}/host-health/alert-state"
 DISK_THRESHOLD="${DISK_THRESHOLD:-85}"
 MEMORY_THRESHOLD="${MEMORY_THRESHOLD:-90}"
+SWAP_ACTIVITY_MB="${SWAP_ACTIVITY_MB:-0}"
+LOAD_ALERTS="${LOAD_ALERTS:-true}"
 DISK_FREE_MIN_GB="${DISK_FREE_MIN_GB:-0}"
 INODE_FREE_MIN_PCT="${INODE_FREE_MIN_PCT:-10}"
 ALERT_MOUNTS="${ALERT_MOUNTS:-/ /tmp}"
@@ -100,17 +105,73 @@ mem_record() {
   mkdir -p "$(dirname "$MEM_SAMPLES")" 2>/dev/null || return 0
   { tail -n 200 "$MEM_SAMPLES" 2>/dev/null; echo "$(date +%s) $mem_pct"; } > "$MEM_SAMPLES.new" && mv -f "$MEM_SAMPLES.new" "$MEM_SAMPLES"
 }
-if (( mem_pct > MEMORY_THRESHOLD )); then
-  alerts+=("⚠️ Memory usage at ${mem_pct}% (threshold: ${MEMORY_THRESHOLD}%)")
-fi
+swap_total=$(awk '/SwapTotal/ {print $2}' /proc/meminfo); swap_total="${swap_total:-0}"
+swap_free=$(awk '/SwapFree/ {print $2}' /proc/meminfo); swap_free="${swap_free:-0}"
+swap_pct=0
+(( swap_total > 0 )) && swap_pct=$(( (swap_total - swap_free) * 100 / swap_total ))
+swap_total_gb=$(awk '/SwapTotal/ {printf "%.1f", $2/1024/1024}' /proc/meminfo); swap_total_gb="${swap_total_gb:-0}"
+# Swap activity: pages moved in and out since the last run (/proc/vmstat counters; state file keeps
+# "epoch pswpin pswpout"). -1 = unknown (first run, reboot, or no state).
+SWAP_STATE="${STATE_DIR}/host-health/swap-counters"
+swap_in=$(awk '/^pswpin / {print $2}' /proc/vmstat 2>/dev/null); swap_in="${swap_in:-0}"
+swap_out=$(awk '/^pswpout / {print $2}' /proc/vmstat 2>/dev/null); swap_out="${swap_out:-0}"
+page_kb=$(( $(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024 ))
+now_s=$(date +%s)
 
 # Load average (5-min) vs CPU count
 cpu_count=$(nproc)
 load_avg=$(awk '{print $2}' /proc/loadavg)
 load_int=${load_avg%%.*}
-if (( load_int >= cpu_count )); then
-  alerts+=("⚠️ Load average: ${load_avg} (CPUs: ${cpu_count})")
-fi
+
+# >>> resource-alerts (test/cli/plugins/alerter-resources.test.ts runs this block alone)
+# Alert text holds no live number (memory: a 5% bucket; swap: only the limit): the alerter sends a
+# message when the text changes, so a live number would alert again on every run.
+bucket_text() {  # PCT STEP -> "90-95" (100 -> "100")
+  local b=$(( $1 / $2 * $2 ))
+  if (( b >= 100 )); then printf '100'; else printf '%s-%s' "$b" "$(( b + $2 > 100 ? 100 : b + $2 ))"; fi
+}
+memory_alert() {  # MEM_PCT
+  (( $1 > MEMORY_THRESHOLD )) || return 0
+  alerts+=("⚠️ Memory above ${MEMORY_THRESHOLD}% used (about $(bucket_text "$1" 5)%)")
+}
+swap_alert() {  # SWAP_RATE_MB (MB per minute moved to or from swap; -1 = unknown)
+  (( SWAP_ACTIVITY_MB > 0 && $1 > SWAP_ACTIVITY_MB )) || return 0
+  alerts+=("⚠️ Swap busy: more than ${SWAP_ACTIVITY_MB} MB per minute moved to or from swap. Memory is short")
+}
+# swap_rate STATE_FILE NOW PSWPIN PSWPOUT PAGE_KB SAVE -> SWAP_RATE_MB: MB per minute moved to or from
+# swap since the saved run. -1 = unknown (first run, reboot: counters went down, bad state).
+# State: "epoch pswpin pswpout rate". Less than 60 s after the saved run (the daily report and the
+# 15-minute run share 9:30): the saved rate, and the state stays. SAVE=0 (--report) never writes,
+# so only the 15-minute run sets the interval.
+swap_rate() {
+  local prev_t="" prev_in="" prev_out="" prev_rate="" secs
+  SWAP_RATE_MB=-1
+  { read -r prev_t prev_in prev_out prev_rate < "$1"; } 2>/dev/null || true
+  if [[ "$prev_t" =~ ^[0-9]+$ && "$prev_in" =~ ^[0-9]+$ && "$prev_out" =~ ^[0-9]+$ ]]; then
+    secs=$(( $2 - prev_t ))
+    if (( secs < 60 )); then
+      [[ "$prev_rate" =~ ^-?[0-9]+$ ]] && SWAP_RATE_MB=$prev_rate
+      return 0
+    fi
+    if (( $3 >= prev_in && $4 >= prev_out )); then
+      SWAP_RATE_MB=$(( ($3 - prev_in + $4 - prev_out) * $5 * 60 / 1024 / secs ))
+    fi
+  fi
+  [[ "${6:-1}" == 1 ]] || return 0
+  mkdir -p "$(dirname "$1")" 2>/dev/null && echo "$2 $3 $4 $SWAP_RATE_MB" > "$1" 2>/dev/null || true
+}
+load_alert() {  # LOAD_INT LOAD_AVG CPU_COUNT
+  [[ "$LOAD_ALERTS" == true ]] || return 0
+  (( $1 >= $3 )) || return 0
+  alerts+=("⚠️ Load average: $2 (CPUs: $3)")
+}
+# <<< resource-alerts
+
+swap_rate "$SWAP_STATE" "$now_s" "$swap_in" "$swap_out" "$page_kb" "$($REPORT_MODE && echo 0 || echo 1)"
+swap_rate_mb=$SWAP_RATE_MB
+memory_alert "$mem_pct"
+swap_alert "$swap_rate_mb"
+load_alert "$load_int" "$load_avg" "$cpu_count"
 
 # Docker daemon health
 docker_ok=true
@@ -196,6 +257,9 @@ ${mounts_json}
   \"memory_pct\": ${mem_pct},
   \"memory_total_gb\": ${mem_total_gb},
   \"memory_threshold\": ${MEMORY_THRESHOLD},
+  \"swap_pct\": ${swap_pct},
+  \"swap_total_gb\": ${swap_total_gb},
+  \"swap_rate_mb_per_min\": ${swap_rate_mb},
   \"load_avg\": \"${load_avg}\",
   \"cpu_count\": ${cpu_count},
   \"docker_ok\": ${docker_ok},
@@ -439,7 +503,21 @@ if $REPORT_MODE; then
   else
     report_pass "✅ Memory: ${mem_pct}% of ${mem_total_gb} GB"
   fi
-  if (( load_int >= cpu_count )); then
+  if (( swap_total == 0 )); then
+    details+=("• Swap: none on this machine")
+  else
+    details+=("• Swap: ${swap_pct}% of ${swap_total_gb} GB in use (old idle pages are normal while memory is free)")
+    if (( SWAP_ACTIVITY_MB > 0 )); then
+      if (( swap_rate_mb > SWAP_ACTIVITY_MB )); then
+        report_problem "⚠️" "Swap busy: ${swap_rate_mb} MB per minute" "limit ${SWAP_ACTIVITY_MB} MB per minute: memory is short"
+      elif (( swap_rate_mb >= 0 )); then
+        report_pass "✅ Swap activity: ${swap_rate_mb} MB per minute"
+      fi
+    fi
+  fi
+  if [[ "$LOAD_ALERTS" != true ]]; then
+    details+=("• Load: ${load_avg} / ${cpu_count} CPUs (no load alerts: LOAD_ALERTS=false)")
+  elif (( load_int >= cpu_count )); then
     report_problem "⚠️" "Load ${load_avg} on ${cpu_count} CPUs"
   else
     report_pass "✅ Load: ${load_avg} / ${cpu_count} CPUs"
@@ -523,7 +601,7 @@ if $REPORT_MODE; then
   mem_note="${mem_free_pct}% free"
   [[ -n "$mem_avg" ]] && mem_note+=", 24 h average $(( 100 - mem_avg ))% free"
   mem_icon="✅"; mem_word="good"
-  if (( mem_pct > MEMORY_THRESHOLD )); then mem_icon="⚠️"; mem_word="high"; fi
+  if (( mem_pct > MEMORY_THRESHOLD )) || (( SWAP_ACTIVITY_MB > 0 && swap_rate_mb > SWAP_ACTIVITY_MB )); then mem_icon="⚠️"; mem_word="high"; fi
   REPORT_OVERVIEW="${disk_icon} Disk ${disk_word}: ${disk_free_pct}% free of ${disk_total_gb} GB"$'\n'"${mem_icon} Memory ${mem_word}: ${mem_note}"
   if [[ "$security_report" == true ]]; then
     if (( sec_problems == 0 )); then REPORT_OVERVIEW+=$'\n'"✅ Security good: ${sec_checks} checks (firewall, SSH, accounts, …)"
