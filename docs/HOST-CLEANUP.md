@@ -17,9 +17,15 @@ Configure both through each cron's `env:` in `stack.yml`. Env values are kept in
 | Daily (`host_cleanup`, 4 AM) | Prune unused Docker **images** and **build cache** older than 7 days on every daemon in `CLEANUP_DOCKER_HOSTS`; `apt-get clean`; `journalctl --vacuum-size=500M`; delete cache files unused for 14+ days under `~/.npm/_cacache`, `~/.cache/uv`, `~/.cache/pip`, `~/.cache/pre-commit`; run the `/tmp` guard |
 | Every 10 min (`host_cleanup_tmp`) | The `/tmp` guard only (a couple of `df` calls when all is well) |
 
-It **never** touches Docker volumes, containers (stopped ones too), git worktrees
-(t3 cleans those), project folders, `~/.claude` or `~/.codex`. An image is only
+The two runs share a lock. The `/tmp` guard skips when the lock is taken. The daily run waits up
+to `CLEANUP_LOCK_WAIT` seconds (900), so it still runs when both start at 4:00.
+
+It **never** touches Docker volumes, containers (stopped ones too), git worktrees, project folders, `~/.claude` or `~/.codex`. An image is only
 pruned if no container (running or stopped) uses it.
+
+Git worktrees from coding agents can use most of a dev machine's disk. Nothing in airstack removes
+them. List them with `git worktree list`. Remove one with `git worktree remove <path>`: git refuses
+when the worktree has changes that are not committed.
 
 Try it safely: `host_cleanup.sh --dry-run` logs what it would delete and deletes nothing.
 Log: `/home/deploy/logs/host_cleanup.log`.
@@ -51,7 +57,7 @@ It stays on one filesystem (`find -xdev`) and refuses `/`.
 | `TMP_BATCH` | 100 | files per free-space check in phase 2 |
 
 Other knobs (`CLEANUP_DOCKER`, `CLEANUP_DOCKER_HOSTS`, `CLEANUP_DOCKER_UNTIL`, `CLEANUP_APT`,
-`CLEANUP_JOURNAL_MAX`, `CLEANUP_CACHE_DIRS`, `CLEANUP_CACHE_MAX_AGE_DAYS`) are listed at the top of the script.
+`CLEANUP_JOURNAL_MAX`, `CLEANUP_CACHE_DIRS`, `CLEANUP_CACHE_MAX_AGE_DAYS`, `CLEANUP_LOCK_WAIT`) are listed at the top of the script.
 Add a rootless daemon with `CLEANUP_DOCKER_HOSTS="unix:///var/run/docker.sock unix:///run/user/1002/docker.sock"`.
 
 On some VPS images `/tmp` is a **tmpfs** (RAM): its space is memory, and it has a fixed inode cap

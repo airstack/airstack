@@ -13,6 +13,8 @@
 
 import type { DeployContext } from '../../types.js'
 import { requireInt, requireMemory, requireSetting } from '../../lib/plugin-settings.js'
+import { TEMPLATE_VERSIONS } from '../../lib/template-versions.js'
+
 /** The repo the templates write (not a default: usageServer.repo is required). */
 export const USAGE_SERVER_REPO = 'https://github.com/simple10/cliproxyapi-usage-server.git'
 
@@ -63,7 +65,7 @@ export function resolveUsageServer(raw: unknown): UsageServerConfig | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
   if (o.version === undefined || o.version === null || o.version === '') {
-    throw new Error('[cliproxyapi] usageServer.version is required: airstack pins no versions. Set it to a usage-server release, for example 0.1.2 (tags: github.com/simple10/cliproxyapi-usage-server/tags)')
+    throw new Error(`[cliproxyapi] usageServer.version is required: airstack pins no versions. Set it to a usage-server release, for example ${TEMPLATE_VERSIONS.usageServer} (tags: github.com/simple10/cliproxyapi-usage-server/tags)`)
   }
   const version = String(o.version)
   if (!parseVersion(version)) throw new Error(`[cliproxyapi] usageServer.version "${version}" must look like 1.2.3`)

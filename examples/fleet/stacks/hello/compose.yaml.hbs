@@ -2,7 +2,7 @@
      (the instance name by default), so two instances never share container names. --}}
 services:
   whoami:
-    image: traefik/whoami:v1.10
+    image: traefik/whoami:v1.12
     container_name: {{stack.projectName}}-whoami
     restart: unless-stopped
     command: ["--port", "8080", "--name", "{{stack.projectName}}"]

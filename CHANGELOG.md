@@ -4,6 +4,13 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
 
 ## Unreleased
 
+- `airstack init` writes real versions in the machine template: cloudflared 2026.12.2, CLIProxyAPI
+  v8.1.40, usage-server 0.1.9. Before, it wrote `<version>`. The examples and docs use the same
+  versions. Machines that exist do not change: the plugins still have no version default.
+- `host_cleanup`: the daily run now waits for a running `/tmp` guard (`CLEANUP_LOCK_WAIT`, 900
+  seconds). Before, it skipped the whole day when both started at 4:00.
+- The daily report's fix for low disk space looks 4 folders deep, so it shows worktrees and logs
+  in home folders.
 - `host_alerter`: `SWAP_ACTIVITY_MB` (off by default) alerts when the machine moves more than that
   many MB per minute to or from swap (memory is short now). The daily report shows swap use and
   swap activity. `LOAD_ALERTS: "false"` turns off the load-average alert, and the daily report then lists

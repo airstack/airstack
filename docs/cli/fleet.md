@@ -206,19 +206,20 @@ deploy makes, or a newer version.
 
 airstack pins no image versions. A version in airstack code gets old, and an airstack update
 would change what runs on your machines. The fleet config sets every image, so `git diff` in
-the fleet repo shows each version change:
+the fleet repo shows each version change. `airstack init` writes the versions that were current at
+the airstack release (`cli/lib/template-versions.ts`); after that, you change them:
 
 ```yaml
 plugins:
   airstack/cloudflare:
-    image: cloudflare/cloudflared:2026.10.7
+    image: cloudflare/cloudflared:2026.12.2
 stacks:
   cliproxy:
     stack: airstack/cliproxy
     plugins:
       airstack/cliproxyapi:
-        image: eceasy/cli-proxy-api:v8.1.8
-        usageServer: { version: 0.1.2, ... }   # release of simple10/cliproxyapi-usage-server
+        image: eceasy/cli-proxy-api:v8.1.40
+        usageServer: { version: 0.1.9, ... }   # release of simple10/cliproxyapi-usage-server
 ```
 
 - A built-in plugin without its image fails `fleet check` and deploy.

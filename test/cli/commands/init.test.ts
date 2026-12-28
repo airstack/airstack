@@ -7,6 +7,7 @@ import { fleetNameFor, initCommand, initFleet } from '../../../cli/commands/init
 import { VERSION } from '../../../cli/lib/core.js'
 import { loadFleet, loadMachine } from '../../../cli/lib/fleet.js'
 import { EXIT, Output } from '../../../cli/lib/output.js'
+import { TEMPLATE_VERSIONS } from '../../../cli/lib/template-versions'
 
 const CLI = resolve(import.meta.dirname, '../../../cli/index.ts')
 const quiet = () => new Output(() => {})
@@ -25,6 +26,10 @@ describe('airstack init', () => {
       expect(existsSync(join(dir, f)), f).toBe(true)
     }
     expect(readFileSync(join(dir, 'airstack.yaml'), 'utf8')).toContain(`version: ${VERSION}`)
+    const machine = readFileSync(join(dir, 'machines/web-1.yaml.example'), 'utf8')
+    expect(machine).toContain(`cloudflare/cloudflared:${TEMPLATE_VERSIONS.cloudflared} `)
+    expect(machine).toContain(`eceasy/cli-proxy-api:${TEMPLATE_VERSIONS.cliProxyApi} `)
+    expect(machine).not.toContain('<version>')
     expect(readFileSync(join(dir, 'airstack.yaml'), 'utf8')).toContain('name: my-fleet')
     expect(readFileSync(join(dir, '.gitignore'), 'utf8')).toMatch(/^\.airstack\/$/m)
     expect(mode(join(dir, '.airstack/secrets/_fleet.jsonc'))).toBe(0o600)

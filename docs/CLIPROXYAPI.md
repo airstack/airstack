@@ -94,10 +94,10 @@ transcripts. Enable it with `plugins.cliproxyapi.usageServer`:
 
 ```yaml
 airstack/cliproxyapi:
-  image: eceasy/cli-proxy-api:v8.1.8
+  image: eceasy/cli-proxy-api:v8.1.40
   memory: 1G
   usageServer:
-    version: 0.1.2                 # release (git tag v0.1.2), built on the machine
+    version: 0.1.9                 # release (git tag v0.1.9), built on the machine
     repo: https://github.com/simple10/cliproxyapi-usage-server.git
     port: 18090                    # loopback only
     memory: 512M                   # container memory limit

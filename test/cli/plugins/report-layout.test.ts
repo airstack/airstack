@@ -71,6 +71,7 @@ describe('lib/report.sh', () => {
   it('fix_for: known titles get a fix, unknown get none', () => {
     expect(sh('fix_for "Reboot required"')).toBe('sudo reboot (at a quiet time)')
     expect(sh('fix_for "web-a-whoami: stopped"')).toContain('airstack machine logs')
+    expect(sh('fix_for "Disk"')).toContain('--max-depth=4') // depth 2 stops at /home/<user>
     expect(sh('fix_for "Something new"')).toBe('')
     expect(sh('fix_for "Console login"')).toContain('airstack fleet access')
     expect(sh('fix_for "Privileged accounts"')).toContain('host.accounts')
