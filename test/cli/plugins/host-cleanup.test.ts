@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeTmpDir } from '../helpers'
@@ -97,6 +97,31 @@ describe.skipIf(process.platform !== 'linux')('host_cleanup.sh /tmp guard', () =
     expect(run({ TMP_TARGET_FREE_PCT: '10' })).toMatch(/EXIT 2[\s\S]*must be >=/)
     expect(run({ TMP_MAX_AGE_DAYS: 'week' })).toMatch(/EXIT 2[\s\S]*whole number/)
     expect(count('old')).toBe(300)
+  })
+
+  // Holds the lock for `seconds`, as a running /tmp guard does. Resolves once the lock is held.
+  const holdLock = (seconds: number) => new Promise<{ kill: () => void }>((ok, fail) => {
+    const p = spawn('bash', ['-c', 'exec 9>"$1"; flock 9; echo held; exec sleep "$2"', '_', join(root, 'lock'), String(seconds)])
+    p.stdout.once('data', () => ok({ kill: () => { p.kill() } }))
+    p.once('error', fail)
+  })
+  const FULL = { CLEANUP_DOCKER: 'false', CLEANUP_APT: 'false', CLEANUP_JOURNAL_MAX: '', CLEANUP_CACHE_DIRS: '', TMP_PRUNE: 'false' }
+
+  it('a full run waits for a running /tmp guard', async () => {
+    await holdLock(2)
+    const out = run(FULL, [])
+    expect(out).toContain('done; /')
+    expect(out).not.toContain('skip')
+  })
+
+  it('the /tmp guard skips when another run holds the lock; a full run fails after its wait', async () => {
+    const lock = await holdLock(30)
+    try {
+      expect(run()).toContain('another run is in progress; skipping')
+      expect(run({ ...FULL, CLEANUP_LOCK_WAIT: '1' }, [])).toMatch(/EXIT 1[\s\S]*full cleanup skipped/)
+    } finally {
+      lock.kill()
+    }
   })
 
   it('refuses to prune /', () => {

@@ -246,7 +246,7 @@ Settings in the machine file:
 ```yaml
 plugins:
   airstack/cloudflare:
-    image: cloudflare/cloudflared:2026.10.7
+    image: cloudflare/cloudflared:2026.12.2
     tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}
     hostNetwork: false      # required, with memory and cpus (docs/cli/fleet.md)
     memory: 128M

@@ -69,7 +69,7 @@ plugins:
   # You add the public hostnames (routes) in the Cloudflare dashboard. A route to the
   # hello stack: http://hello-whoami:8080
   airstack/cloudflare:
-    image: cloudflare/cloudflared:2026.10.7   # airstack pins no versions: set every image here
+    image: cloudflare/cloudflared:2026.12.2   # airstack pins no versions: set every image here
     tunnelToken: ${CLOUDFLARE_TUNNEL_TOKEN}
     # No airstack defaults for these: an airstack update never changes the container.
     hostNetwork: false           # false: routes reach containers by name; true: host loopback (localhost:4040)
@@ -102,4 +102,4 @@ stacks:
   # cliproxy:
   #   stack: airstack/cliproxy
   #   plugins:
-  #     airstack/cliproxyapi: { image: eceasy/cli-proxy-api:v8.1.8, memory: 1G }   # both required
+  #     airstack/cliproxyapi: { image: eceasy/cli-proxy-api:v8.1.40, memory: 1G }   # both required

@@ -35,6 +35,9 @@
 #     TMP_EXCLUDE="..."                   [see below] top-level names to leave alone (globs)
 #     TMP_BATCH=100                       [100]    files deleted between free-space checks in the oldest-first phase
 #
+#   Lock
+#     CLEANUP_LOCK_WAIT=900               [900]    seconds a full run waits for a running /tmp guard
+#
 # Test hooks: DF_CMD (default df) replaces the df binary.
 set -euo pipefail
 
@@ -56,6 +59,8 @@ CLEANUP_JOURNAL_MAX="${CLEANUP_JOURNAL_MAX-500M}"
 CLEANUP_CACHE_DIRS="${CLEANUP_CACHE_DIRS-/home/*/.npm/_cacache /home/*/.cache/uv /home/*/.cache/pip /home/*/.cache/pre-commit}"
 CLEANUP_CACHE_MAX_AGE_DAYS="${CLEANUP_CACHE_MAX_AGE_DAYS:-14}"
 
+CLEANUP_LOCK_WAIT="${CLEANUP_LOCK_WAIT:-900}"
+
 TMP_PRUNE="${TMP_PRUNE:-false}"
 TMP_DIRS="${TMP_DIRS:-/tmp}"
 TMP_TRIGGER_INODE_FREE_PCT="${TMP_TRIGGER_INODE_FREE_PCT:-20}"
@@ -70,7 +75,7 @@ DF_CMD="${DF_CMD:-df}"
 log() { printf '%s host_cleanup: %s\n' "$(date -Is)" "$*"; }
 
 # Validate numbers early: a typo in a knob must not turn into a wrong delete.
-for v in TMP_TRIGGER_INODE_FREE_PCT TMP_TRIGGER_SPACE_FREE_PCT TMP_TARGET_FREE_PCT TMP_MAX_AGE_DAYS TMP_MIN_AGE_MINUTES TMP_BATCH CLEANUP_CACHE_MAX_AGE_DAYS; do
+for v in TMP_TRIGGER_INODE_FREE_PCT TMP_TRIGGER_SPACE_FREE_PCT TMP_TARGET_FREE_PCT TMP_MAX_AGE_DAYS TMP_MIN_AGE_MINUTES TMP_BATCH CLEANUP_CACHE_MAX_AGE_DAYS CLEANUP_LOCK_WAIT; do
   [[ "${!v}" =~ ^[0-9]+$ ]] || { log "ERROR: $v must be a whole number (got '${!v}')"; exit 2; }
 done
 if (( TMP_TARGET_FREE_PCT < TMP_TRIGGER_INODE_FREE_PCT || TMP_TARGET_FREE_PCT < TMP_TRIGGER_SPACE_FREE_PCT )); then
@@ -78,10 +83,15 @@ if (( TMP_TARGET_FREE_PCT < TMP_TRIGGER_INODE_FREE_PCT || TMP_TARGET_FREE_PCT < 
 fi
 [[ "$CLEANUP_DOCKER_UNTIL" =~ ^[0-9]+[hms]$ ]] || { log "ERROR: CLEANUP_DOCKER_UNTIL must look like 168h (got '$CLEANUP_DOCKER_UNTIL')"; exit 2; }
 
-# One run at a time (the frequent /tmp guard and the daily run can overlap).
+# One run at a time. The /tmp guard runs often, so it skips when the lock is taken. The full run
+# waits: at 4:00 both start together, and a skipped full run means no cleanup for a day.
 if command -v flock >/dev/null 2>&1; then
   exec 9>"${CLEANUP_LOCK:-/var/lock/host_cleanup.lock}"
-  flock -n 9 || { log "another run is in progress; skipping"; exit 0; }
+  if $TMP_ONLY; then
+    flock -n 9 || { log "another run is in progress; skipping"; exit 0; }
+  else
+    flock -w "$CLEANUP_LOCK_WAIT" 9 || { log "ERROR: another run still holds the lock after ${CLEANUP_LOCK_WAIT}s; full cleanup skipped"; exit 1; }
+  fi
 fi
 
 # ---------------------------------------------------------------------------

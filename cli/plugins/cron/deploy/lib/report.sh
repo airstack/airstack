@@ -62,7 +62,7 @@ fix_for() {
     "Security updates"*) printf '%s' 'sudo apt-get update && sudo apt-get upgrade' ;;
     "Reboot required"*) printf '%s' 'sudo reboot (at a quiet time)' ;;
     "Failed services"*) printf '%s' 'systemctl --failed, then journalctl -u <service>' ;;
-    "Disk"*|"Free space"*|"Space on"*) printf '%s' 'sudo docker system df; sudo du -xh / --max-depth=2 | sort -h | tail' ;;
+    "Disk"*|"Free space"*|"Space on"*) printf '%s' 'sudo du -xh / --max-depth=4 | sort -rh | head -40 (slow; look for git worktrees, logs, caches); sudo docker system df' ;;
     "Inodes"*) printf '%s' 'find the folder with many small files: sudo du -x --inodes / --max-depth=3 | sort -n | tail' ;;
     "Memory"*) printf '%s' 'ps aux --sort=-%mem | head' ;;
     "Load"*) printf '%s' 'ps aux --sort=-%cpu | head' ;;

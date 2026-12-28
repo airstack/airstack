@@ -17,6 +17,7 @@ import { basename, join, relative, resolve } from 'node:path'
 import { VERSION } from '../lib/core.js'
 import { EXIT, type Output } from '../lib/output.js'
 import { createKey, writeSecretsBlock } from '../lib/secrets/actions.js'
+import { TEMPLATE_VERSIONS } from '../lib/template-versions.js'
 
 export const INIT_USAGE = `Usage: airstack init [<dir>] [--no-encryption]
 
@@ -117,7 +118,7 @@ plugins:
       #     TELEGRAM_BOT_TOKEN: \${HOSTALERT_TELEGRAM_BOT_TOKEN}
       #     TELEGRAM_CHAT_ID: \${HOSTALERT_TELEGRAM_CHAT_ID}
   # airstack/cloudflare:
-  #   image: cloudflare/cloudflared:<version>   # required: airstack pins no image versions
+  #   image: cloudflare/cloudflared:${TEMPLATE_VERSIONS.cloudflared}   # required: the version you run (airstack never changes it)
   #   tunnelToken: \${CLOUDFLARE_TUNNEL_TOKEN}
   #   hostNetwork: false         # required: false = routes reach containers by name; true = host loopback
   #   memory: 128M               # required: container memory limit
@@ -131,7 +132,17 @@ stacks: {}
 #  cliproxy:
 #    stack: airstack/cliproxy
 #    plugins:
-#      airstack/cliproxyapi: { image: "eceasy/cli-proxy-api:<version>", memory: 1G }
+#      airstack/cliproxyapi:
+#        image: eceasy/cli-proxy-api:${TEMPLATE_VERSIONS.cliProxyApi}   # required: the version you run
+#        memory: 1G                                  # required: container memory limit
+#        # usageServer:                              # optional: token usage dashboard (docs/CLIPROXYAPI.md)
+#        #   version: ${TEMPLATE_VERSIONS.usageServer}
+#        #   repo: https://github.com/simple10/cliproxyapi-usage-server.git
+#        #   port: 18090
+#        #   memory: 512M
+#        #   uid: 1002                             # a user that can read transcriptsDir
+#        #   gid: 1002
+#        #   transcriptsDir: /home/devuser/.claude/projects
 `
 
 const STACKS_README = `# stacks/
