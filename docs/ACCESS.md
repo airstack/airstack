@@ -104,6 +104,28 @@ example, to let a dev box reach this machine. Never give another machine the SSH
 - The SSH admin's own `authorized_keys` is not managed. `--install` adds the controller key when it is
   missing and never removes a key. When you change the controller key, remove the old one by hand.
 
+### Link two machines
+
+To let a dev user on one machine log in as a dev user on another, use one command:
+
+```
+airstack fleet link web-1:devuser build-1:devuser           # the plan
+airstack fleet link web-1:devuser build-1:devuser --apply
+```
+
+It makes the key, adds the `authorizedKeys` entry, applies it and tests the login. Then
+`ssh build-1` works for `devuser` on `web-1`. Both machines must be on the tailnet, and the tailnet
+policy must allow the connection. See [fleet link](cli/fleet.md#fleet-link).
+
+A link gives a shell. Whoever controls `devuser` on `web-1` also controls `devuser` on `build-1`.
+
+To remove a link:
+
+1. Delete the entry from `host.ssh.authorizedKeys` in the machine file of `build-1`. If it was the
+   only one, keep `authorizedKeys: {}`. Without the key, airstack leaves the old keys in place.
+2. Run `airstack fleet access build-1 --apply`. The login stops here.
+3. On `web-1`, delete `~/.ssh/airstack/build-1*`.
+
 ## airstack fleet access
 
 ```

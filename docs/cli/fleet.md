@@ -13,6 +13,7 @@ airstack fleet show <machine>
 airstack fleet config <machine> [<instance>]
 airstack fleet check [<machine>... | '<pattern>' | --all]
 airstack fleet access <machine> [--apply] [--reset-password]
+airstack fleet link <from>[:<user>] <to>[:<user>] [--apply]
 airstack fleet images [<machine>... | '<pattern>' | --all] [--offline]
 airstack fleet plugin <machine> <ref> [<command>] [args] [--unit <name>]
 airstack fleet update [<machine>... | '<pattern>' | --all]
@@ -190,6 +191,44 @@ web-1: login access (plan only; --apply changes the machine)
 ```
 
 What it changes: nothing without `--apply`.
+
+## fleet link
+
+Lets a dev user on one machine log in over SSH as a dev user on another machine. The two machines
+must be on the same tailnet.
+
+```
+airstack fleet link <from>[:<user>] <to>[:<user>]           show the plan
+airstack fleet link <from>[:<user>] <to>[:<user>] --apply   make the changes
+```
+
+You can leave out `:<user>` when the machine has only one user in `host.users.dev`. Only dev users
+can be linked, never the SSH admin.
+
+```
+$ airstack fleet link web-1 build-1 --apply
+devuser@web-1 -> devuser@build-1 (apply)
+ok   web-1: devuser has the key ~/.ssh/airstack/build-1_ed25519
+ok   machines/build-1.yaml: added the key to host.ssh.authorizedKeys.devuser, from 100.64.0.10 only
+...
+ok   devuser@web-1 -> devuser@build-1: login works. On web-1, as devuser: ssh build-1
+->   commit machines/build-1.yaml in the fleet repo
+```
+
+What it changes with `--apply`:
+
+1. On `<from>`: makes a key pair for this link. The private key never leaves the machine.
+2. In the fleet repo: adds the public key to `host.ssh.authorizedKeys` of `<to>`. The key works only
+   from the tailnet address of `<from>`.
+3. On `<to>`: runs `fleet access <to> --apply`. This also applies other login settings of the
+   machine file that are not applied yet. The plan lists them.
+4. On `<from>`: writes the ssh alias `<to>` and the host key of `<to>` in `~/.ssh/airstack/`, and
+   adds one `Include` line at the top of `~/.ssh/config`.
+5. On `<from>`: logs in once as a test.
+
+It is safe to run again: it uses the same key. If the tailnet address of a machine changes, change
+`from:` in the machine file when needed, then run it again. See
+[ACCESS.md](../ACCESS.md#link-two-machines) for how to remove a link.
 
 ## fleet images
 

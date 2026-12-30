@@ -4,6 +4,9 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
 
 ## Unreleased
 
+- `airstack fleet link <from>[:<user>] <to>[:<user>] [--apply]` lets a dev user on one machine log
+  in over SSH as a dev user on another, over the tailnet. It makes the key on `<from>`, adds it to
+  `host.ssh.authorizedKeys` of `<to>`, applies it, writes the ssh alias and tests the login.
 - `airstack init` writes real versions in the machine template: cloudflared 2026.12.2, CLIProxyAPI
   v8.1.40, usage-server 0.1.9. Before, it wrote `<version>`. The examples and docs use the same
   versions. Machines that exist do not change: the plugins still have no version default.
