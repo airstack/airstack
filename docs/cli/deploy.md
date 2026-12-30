@@ -28,7 +28,7 @@ quoted.
 | `--prune` | Stop instances that were removed from the machine file. Keeps their directories. |
 | `--install` | First-time setup of a fresh box, then a normal deploy. See [Install sequence](#install-sequence). |
 | `--adopt` | Take over a machine that is already set up. See [Adopt a machine](#adopt-a-machine-that-is-already-set-up). |
-| `--step <step>` | With `--install`: run one setup step only. Steps: `base`, `harden`, `reboot`, `docker`, `rootless`, `brew-shim`, `tailscale`, `verify`, `lockdown`. |
+| `--step <step>` | With `--install`: run one setup step only. Steps: `base`, `harden`, `reboot`, `docker`, `rootless`, `brew-shim`, `tailscale`, `mail`, `verify`, `lockdown`. |
 | `--finalize` | With `--step harden`: close the bootstrap SSH port. `--install` does this itself. |
 | `--undo` | With `--step lockdown`: open the public SSH port again. |
 | `-v`, `--verbose` | Write phase-by-phase output to the deploy log. |
@@ -117,6 +117,7 @@ machine file describes the **finished** machine:
 - `host.ssh.user` and `host.ssh.port` (default `222`): how you connect after setup.
 - `host.swap`: the swap file `harden` creates when the box has no swap (`8G`, `512M` or `none`).
   With `none`, `verify` warns that no swap is active.
+- `host.mail`: `off` turns off the mail server and blocks port 25. See [Mail](#mail).
 - `host.ssh.bootstrapUser` (default `root`) and `host.ssh.bootstrapPort` (default `22`): how a
   fresh box answers.
 
@@ -137,14 +138,15 @@ The sequence:
 3. `docker`: the root Docker daemon. Only the stack owner joins the `docker` group.
 4. `rootless`: a rootless Docker daemon for each dev account. Only when `host.users.dev` is not
    empty.
-5. `verify`: check the setup.
-6. When `ssh.port` is the same as `ssh.bootstrapPort`, the install stops here. No lockdown.
-7. Check that SSH works on `ssh.port`. If not, stop. The bootstrap port stays open.
-8. `reboot`: restart the machine and wait for SSH on `ssh.port`.
-9. `harden --finalize`: close the bootstrap port. Only the admin may log in.
-10. Check that `ssh.port` works and the bootstrap port refuses.
-11. Write `/etc/airstack/machine.yaml`.
-12. Run a normal deploy.
+5. `mail`: turn off the mail server and block port 25. Only with `host.mail: off`.
+6. `verify`: check the setup.
+7. When `ssh.port` is the same as `ssh.bootstrapPort`, the install stops here. No lockdown.
+8. Check that SSH works on `ssh.port`. If not, stop. The bootstrap port stays open.
+9. `reboot`: restart the machine and wait for SSH on `ssh.port`.
+10. `harden --finalize`: close the bootstrap port. Only the admin may log in.
+11. Check that `ssh.port` works and the bootstrap port refuses.
+12. Write `/etc/airstack/machine.yaml`.
+13. Run a normal deploy.
 
 Each step is safe to run again. If a step fails, fix the cause and run `--install` again.
 
@@ -158,6 +160,29 @@ The steps `brew-shim`, `tailscale` and `lockdown` are not part of `--install`. R
 | `lockdown` | Close the public SSH port. With `host.ssh.expose: tunnel` (and `host.ssh.tunnelHostname`), SSH then works only through the Cloudflare tunnel. With `host.ssh.expose: tailscale` (and `host.ssh.tailscaleHost`), SSH works only over the tailnet. See [Lockdown over Tailscale](#lockdown-over-tailscale). |
 
 `--step` runs one step and does not write the marker or deploy.
+
+### Mail
+
+Ubuntu can install a mail server (Postfix) together with another package. It then listens on
+port 25 on every address. `host.mail` says what airstack does with it:
+
+| Value | Meaning |
+|---|---|
+| `off` | Stop and mask Postfix, Exim and Sendmail. Block port 25 in UFW, incoming and outgoing. |
+| `keep`, or not set | airstack does not touch mail. |
+
+`--install` applies it to a new machine. For a machine that is already set up:
+
+1. Set `host.mail: off` in the machine file.
+2. Run `airstack deploy <machine> --install --step mail`.
+
+A plain deploy does not change it. Know these limits:
+
+- Cron can no longer mail the output of a job.
+- Containers in the root Docker daemon skip the UFW rules, so they can still use port 25.
+  Containers with host networking cannot.
+- `keep` does not turn mail on again. By hand: `sudo systemctl unmask postfix`,
+  `sudo ufw delete deny in 25/tcp`, `sudo ufw delete reject out 25/tcp`.
 
 ### Lockdown over Tailscale
 

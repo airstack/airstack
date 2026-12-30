@@ -41,6 +41,8 @@ export interface HostConfig {
   dockerSubnet: string
   /** Swap file that harden creates when no swap is active: a size (8G, 512M), none, or '' (not set). */
   swap: string
+  /** off = the setup step mail turns off the mail server and blocks port 25; keep or '' (not set) = not changed. */
+  mail: string
   /** Login access (console, su, SSH admin password, other accounts): see access.ts. */
   access: AccessConfig
 }

@@ -9,7 +9,7 @@ export const DEPLOY_USAGE = `Usage: airstack deploy <machine>... | '<pattern>' |
   --dry-run            sync + validate compose on the machine; do not start containers
   --force              recreate all services, and overwrite box edits (they stay in history)
   --prune              stop instances that were removed from the machine file (keeps their dirs)
-  --install            first-time setup: base, harden, docker, rootless (if dev users), verify, reboot,
+  --install            first-time setup: base, harden, docker, rootless (if dev users), mail (if host.mail: off), verify, reboot,
                        then lock SSH to host.ssh.port (only if it answers after the reboot),
                        write /etc/airstack/machine.yaml, then deploy
   --adopt              take over a machine that is already set up: checks it, then writes the

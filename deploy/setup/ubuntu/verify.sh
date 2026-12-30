@@ -8,6 +8,7 @@ set -euo pipefail
 #   SUDO_USER      Expected admin user (default: admin)
 #   APP_USER       Expected app user (default: deploy)
 #   INSTALL_DIR    Expected install directory
+#   MAIL           host.mail: "off" also checks that no mail server runs and port 25 is blocked
 #   INSTALL_SYSBOX "true" to also verify the Sysbox runtime (default: false)
 #
 # Output: Per-check pass/fail, final VERIFY_OK or VERIFY_FAILED
@@ -256,6 +257,28 @@ else
   fail "ASLR not enabled"
 fi
 echo ""
+
+# ── Mail (host.mail: off) ────────────────────────────────────────────────────
+
+if [ "${MAIL:-}" = "off" ]; then
+  echo "Mail:"
+  mail_running=""
+  for svc in postfix exim4 sendmail; do
+    if systemctl is-active --quiet "${svc}.service"; then mail_running="${mail_running} ${svc}"; fi
+  done
+  if [ -z "${mail_running}" ]; then
+    pass "No mail server runs"
+  else
+    fail "Mail server runs:${mail_running} (airstack deploy <machine> --install --step mail)"
+  fi
+  ufw_rules="$(ufw status 2>/dev/null || true)"
+  if printf '%s\n' "${ufw_rules}" | grep -qE '^25/tcp +DENY' && printf '%s\n' "${ufw_rules}" | grep -qE '^25/tcp +REJECT OUT'; then
+    pass "Port 25 blocked in and out"
+  else
+    fail "Port 25 not blocked in and out (airstack deploy <machine> --install --step mail)"
+  fi
+  echo ""
+fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 

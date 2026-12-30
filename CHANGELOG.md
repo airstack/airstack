@@ -12,6 +12,10 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
 - `host_alerter`: an alert that Telegram did not accept is now sent again on the next run. Before, the
   alerter saved the alert as sent first, so a failed alert was lost. A full disk no longer stops the
   run before the alert goes out. While the disk is full, the alert can come again every 15 minutes.
+- `host.mail: off` stops and masks the mail server (Postfix, Exim, Sendmail) and blocks port 25 in
+  and out. `--install` applies it (new step `mail`); for an existing machine run
+  `airstack deploy <machine> --install --step mail`. Not set: airstack does not touch mail. The
+  machine template sets `off`.
 - `airstack fleet link <from>[:<user>] <to>[:<user>] [--apply]` lets a dev user on one machine log
   in over SSH as a dev user on another, over the tailnet. It makes the key on `<from>`, adds it to
   `host.ssh.authorizedKeys` of `<to>`, applies it, writes the ssh alias and tests the login.

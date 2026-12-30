@@ -27,6 +27,7 @@ export async function cmdVerify(ctx: SetupContext) {
       SSH_PORT: String(config.host.sshPort),
       SSH_BOOTSTRAP_PORT: String(config.host.sshBootstrapPort ?? 22),
       SSH_EXPOSE: config.host.sshExpose,
+      MAIL: config.host.mail ?? '',
       INSTALL_DIR: config.stack.installDir,
       INSTALL_SYSBOX: sysboxEnabled(ctx) ? 'true' : 'false',
     },

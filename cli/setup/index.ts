@@ -9,6 +9,7 @@
  *   rootless    rootless Docker for each dev user (host.users.dev)
  *   brew-shim   one Homebrew owner; read-only brew for other accounts
  *   tailscale   install Tailscale + join the tailnet (machine plugin airstack/tailscale)
+ *   mail        host.mail: off = turn off the mail server, block port 25
  *   verify      check everything is ready for deploy
  *   lockdown    close external SSH, route via the Cloudflare tunnel
  *
@@ -20,12 +21,13 @@ import { cmdBase, cmdHarden } from './base-harden.js'
 import { cmdReboot } from './reboot.js'
 import { cmdDocker, cmdRootless } from './docker.js'
 import { cmdBrewShim, cmdTailscale } from './misc.js'
+import { cmdMail } from './mail.js'
 import { cmdVerify } from './verify.js'
 import { cmdLockdown } from './lockdown.js'
 
 export { SetupFailed, type SetupFlags, type SetupOptions } from './context.js'
 
-export const SETUP_STEPS = ['base', 'harden', 'reboot', 'docker', 'rootless', 'brew-shim', 'tailscale', 'verify', 'lockdown'] as const
+export const SETUP_STEPS = ['base', 'harden', 'reboot', 'docker', 'rootless', 'brew-shim', 'tailscale', 'mail', 'verify', 'lockdown'] as const
 export type SetupStep = (typeof SETUP_STEPS)[number]
 
 export async function runVpsSetup(step: SetupStep, opts: SetupOptions): Promise<void> {
@@ -50,6 +52,7 @@ export async function runVpsSetup(step: SetupStep, opts: SetupOptions): Promise<
     case 'tailscale': return cmdTailscale(ctx)
     case 'rootless': return cmdRootless(ctx)
     case 'brew-shim': return cmdBrewShim(ctx)
+    case 'mail': return cmdMail(ctx)
     case 'verify': return cmdVerify(ctx)
     case 'lockdown': return cmdLockdown(ctx)
     default: fail(`Unknown setup step: ${step as string}`)

@@ -48,6 +48,8 @@ export interface HostConfig {
   consoleState?: 'verified' | 'unverified' | 'external' | 'none' | 'undeclared'
   /* host.swap: swap file size for harden (8G, 512M), none, or '' (not set: no swap file) */
   swap: string
+  /* host.mail: off = no mail server, port 25 blocked (setup step mail); keep or '' = not changed */
+  mail?: string
 }
 
 export interface TemplateEntry {

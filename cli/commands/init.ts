@@ -69,6 +69,7 @@ host:
   timezone: UTC
   dockerSubnet: 10.200.0.0/24    # the shared Docker network (required)
   swap: 8G                       # swap file --install creates when the box has no swap (size or none)
+  mail: off                      # no mail server on the box, port 25 blocked in and out (off or keep)
   ssh:
     user: adminroot              # the admin who runs deploys (default: users.sudo)
     port: 222                    # SSH port after setup (required)
