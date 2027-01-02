@@ -66,7 +66,8 @@ Later versions can add conditions without a change to old files. These are ideas
 
 `~/.local/share/safedep/pmg/bin`, `~/.local/bin`, `/home/linuxbrew/.linuxbrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`
 
-For a tool somewhere else, use its full path or set `PATH` in `run`.
+For a tool somewhere else, use its full path or set `PATH` in `run`. For Node.js from nvm, load nvm first:
+`run: . ~/.nvm/nvm.sh && just prune-worktrees`
 
 At the time limit, systemd asks every process of the task to stop. After 30 seconds it kills them.
 Processes that the command leaves in the background stop when the command ends.
