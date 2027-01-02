@@ -7,7 +7,8 @@
  *   final user @ final port  →  final user @ bootstrap port  →  bootstrap user @ bootstrap port
  *
  * Sequence (each step is safe to re-run):
- *   base → harden (phase 1: final port opened, bootstrap port still open) → docker → rootless → verify
+ *   base → harden (phase 1: final port opened, bootstrap port still open) → docker → rootless
+ *   → mail (only with host.mail: off) → verify
  *   → login access (host.console / host.su; airstack fleet access --apply)
  *   → REBOOT, wait for SSH on the final port (proves sshd + firewall come back after a restart)
  *   → harden --finalize (bootstrap port closed, AllowUsers = admin only)
@@ -99,9 +100,10 @@ export async function runInstall(
     return (await run(opts.step as SetupStep, c, !!opts.finalize)) ? { ok: true, note: `setup ${opts.step} done` } : { ok: false, note: `setup ${opts.step} failed` }
   }
 
-  // 1. base → harden phase 1 → docker → rootless → verify (reconnect before each: base creates the
+  // 1. base → harden phase 1 → docker → rootless → mail → verify (reconnect before each: base creates the
   //    admin user, harden opens the final port).
-  const steps: SetupStep[] = ['base', 'harden', 'docker', ...(m.host.users.dev.length ? (['rootless'] as SetupStep[]) : []), 'verify']
+  const steps: SetupStep[] = ['base', 'harden', 'docker', ...(m.host.users.dev.length ? (['rootless'] as SetupStep[]) : []),
+    ...(m.host.mail === 'off' ? (['mail'] as SetupStep[]) : []), 'verify']
   for (const step of steps) {
     const c = await connect()
     if (!c) return { ok: false, note: 'no SSH connection' }

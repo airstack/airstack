@@ -94,6 +94,7 @@ function legacyHost(machine: Machine, runUser: string): LegacyHost {
     sshTailscaleHost: h.ssh.tailscaleHost,
     consoleState: consoleState(h.access.console),
     swap: h.swap,
+    mail: h.mail,
   }
 }
 

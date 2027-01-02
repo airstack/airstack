@@ -41,6 +41,8 @@ export function normalizeHost(h: Plain, machine: string): HostConfig {
     dockerSubnet: String(h.dockerSubnet ?? ''),
     // host.swap: a size (8G, 512M) or none. Missing = '' (harden creates no swap; fleet check warns).
     swap: h.swap === undefined || h.swap === null ? '' : String(h.swap),
+    // host.mail: off or keep. Missing = '' (airstack does not touch mail).
+    mail: h.mail === undefined || h.mail === null ? '' : String(h.mail),
     // Filled by loadMachine (parseAccess), which also reports its issues.
     access: { console: { kind: 'undeclared' }, accounts: {} },
   }

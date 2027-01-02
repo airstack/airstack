@@ -116,6 +116,12 @@ export function loadMachine(fleet: Fleet, name: string): Machine {
   } else if (!SWAP_RE.test(host.swap)) {
     issues.push({ level: 'fail', file: mFile, key: 'host.swap', message: `'${host.swap}' is not a swap size: use a size such as 8G or 512M, or none (not false)` })
   }
+  if (host.mail && !['off', 'keep'].includes(host.mail)) {
+    issues.push({ level: 'fail', file: mFile, key: 'host.mail', message: `'${host.mail}' is not valid: use off (no mail server, port 25 blocked) or keep` })
+  }
+  if (host.mail === 'off' && Number(host.ssh.port) === 25) {
+    issues.push({ level: 'fail', file: mFile, key: 'host.mail', message: 'off blocks port 25, and host.ssh.port is 25: you could not log in. Use another SSH port' })
+  }
   if (typeof m.root !== 'string') issues.push({ level: 'fail', file: mFile, key: 'root', message: 'required: the machine root, e.g. root: /srv/airstack. airstack has no default for it' })
   const machineRoot = typeof m.root === 'string' ? m.root : ''
   if (machineRoot && !isAbsolute(machineRoot)) issues.push({ level: 'fail', file: mFile, key: 'root', message: 'must be an absolute path' })

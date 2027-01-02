@@ -121,6 +121,19 @@ describe('machine loading', () => {
     expect(loadMachine(loadFleet(root), 'ops2').host.swap).toBe('none')
   })
 
+  it('host.mail: missing is quiet and changes nothing, off or keep passes, anything else fails', () => {
+    const base = 'machine: ops2\nroot: /srv/airstack\nhost: { ip: 203.0.113.20, console: false, swap: none, dockerSubnet: 10.200.0.0/24, ssh: { port: 222 }, users: { sudo: adminroot, stack: stackroot }'
+    const load = (extra: string) => {
+      write('machines/ops2/machine.yaml', `${base}${extra} }\n`)
+      const m = loadMachine(loadFleet(root), 'ops2')
+      return { mail: m.host.mail, issues: m.issues.filter((i) => i.key === 'host.mail') }
+    }
+    expect(load('')).toEqual({ mail: '', issues: [] })
+    expect(load(', mail: off')).toEqual({ mail: 'off', issues: [] })
+    expect(load(', mail: keep')).toEqual({ mail: 'keep', issues: [] })
+    expect(load(', mail: false').issues).toEqual([expect.objectContaining({ level: 'fail', message: expect.stringMatching(/use off/) })])
+  })
+
   it('host.dockerSubnet must be IPv4 CIDR; bridge-mode cloudflared needs its host 100 (issue #15)', () => {
     const base = 'machine: ops2\nroot: /srv/airstack\nhost:\n  ip: 203.0.113.20\n  console: false\n  users: { sudo: adminroot, stack: stackroot }\n  ssh: { port: 222 }\n'
     const cf = (hostNetwork: boolean) => `plugins:\n  airstack/cloudflare: { image: cloudflare/cloudflared:2026.10.7, hostNetwork: ${hostNetwork}, memory: 128M, cpus: 0.5 }\n`
