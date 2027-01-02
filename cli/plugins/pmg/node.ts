@@ -14,8 +14,9 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { accessSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { readState, writeState } from '../../node/state.js'
 import { EXIT } from '../../lib/output.js'
 import type { NodeCheckOptions, NodeCommandContext, PluginNodeModule } from '../../types.js'
 
@@ -94,21 +95,6 @@ export function parseScan(r: RunResult): ShimInfo[] | undefined {
  */
 export const STATE_DIR = '/var/lib/airstack/pmg'
 
-function safeStateDir(create = false): boolean {
-  if (create) {
-    try { mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 }) } catch { return false }
-  }
-  try {
-    for (const d of [dirname(STATE_DIR), STATE_DIR]) {
-      const s = lstatSync(d)
-      if (!s.isDirectory() || s.uid !== 0 || (s.mode & 0o022) !== 0) return false
-    }
-    return true
-  } catch {
-    return false
-  }
-}
-
 const SAFE_ARG = /^[\w./+:=@-]+$/
 
 /**
@@ -140,17 +126,9 @@ export const realSys: PmgSys = {
   scanShims(user, pw, dir) {
     return parseScan(this.runAs(user, pw, ['/bin/sh', '-c', SCAN_SCRIPT, 'sh', dir], 20_000))
   },
-  readState(name) {
-    try { return safeStateDir() ? readFileSync(join(STATE_DIR, name), 'utf-8') : undefined } catch { return undefined }
-  },
-  writeState(name, text) {
-    try {
-      if (!safeStateDir(true)) return
-      const f = join(STATE_DIR, name)
-      if (text === undefined) rmSync(f, { force: true })
-      else writeFileSync(f, text, { mode: 0o600 })
-    } catch { /* best effort: a missing backoff file only means one more try */ }
-  },
+  readState: (name) => readState(STATE_DIR, name),
+  // Best effort: a missing backoff file only means one more try.
+  writeState: (name, text) => { writeState(STATE_DIR, name, text) },
   now: () => Date.now(),
   isExec(file) {
     try { accessSync(file, constants.X_OK); return true } catch { return false }

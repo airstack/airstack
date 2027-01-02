@@ -23,8 +23,9 @@ to `CLEANUP_LOCK_WAIT` seconds (900), so it still runs when both start at 4:00.
 It **never** touches Docker volumes, containers (stopped ones too), git worktrees, project folders, `~/.claude` or `~/.codex`. An image is only
 pruned if no container (running or stopped) uses it.
 
-Git worktrees from coding agents can use most of a dev machine's disk. Nothing in airstack removes
-them. List them with `git worktree list`. Remove one with `git worktree remove <path>`: git refuses
+Git worktrees from coding agents can use most of a dev machine's disk. airstack does not remove them
+on its own. Add your own command for that with the `airstack/cleanup` plugin ([CLEANUP.md](CLEANUP.md)).
+By hand: list them with `git worktree list`. Remove one with `git worktree remove <path>`: git refuses
 when the worktree has changes that are not committed.
 
 Try it safely: `host_cleanup.sh --dry-run` logs what it would delete and deletes nothing.

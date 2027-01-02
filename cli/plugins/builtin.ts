@@ -9,6 +9,7 @@
 
 import type { Plugin, PluginNodeModule } from '../types.js'
 import * as backup from './backup/index.js'
+import * as cleanup from './cleanup/index.js'
 import * as cliproxyapi from './cliproxyapi/index.js'
 import * as cloudflare from './cloudflare/index.js'
 import * as cron from './cron/index.js'
@@ -21,4 +22,4 @@ export interface PluginModule {
   node?: PluginNodeModule
 }
 
-export const BUILTIN_PLUGINS: Record<string, PluginModule> = { backup, cliproxyapi, cloudflare, cron, pmg, tailscale }
+export const BUILTIN_PLUGINS: Record<string, PluginModule> = { backup, cleanup, cliproxyapi, cloudflare, cron, pmg, tailscale }
