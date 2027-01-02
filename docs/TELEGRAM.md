@@ -105,7 +105,9 @@ no heartbeat unless you set the URL.
 `host_alerter` runs every 15 minutes and checks disk, memory, load, Docker and container health.
 It sends a message only when the state changes, and a recovery message when all checks pass again.
 Alert texts hold no live number (memory names a range, "about 90-95%"), so a value that moves a
-little does not send a new message.
+little does not send a new message. When Telegram does not accept an alert, the next run sends it
+again. While the disk is full, the same alert can come on each run, because the alerter cannot save
+that it was sent.
 
 Knobs in the cron's `env:` (set them on both `host_alerter` and `host_alerter_report`):
 

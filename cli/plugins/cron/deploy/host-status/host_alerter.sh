@@ -48,6 +48,37 @@ DISK_FREE_MIN_GB="${DISK_FREE_MIN_GB:-0}"
 INODE_FREE_MIN_PCT="${INODE_FREE_MIN_PCT:-10}"
 ALERT_MOUNTS="${ALERT_MOUNTS:-/ /tmp}"
 
+# >>> alert-send (test/cli/plugins/alerter-send.test.ts runs this block alone)
+# save_file FILE TEXT: replace FILE in one step. On a full disk it returns 1 and the old FILE stays.
+# A failed write must never stop the run: a full disk is when the alert matters most.
+save_file() {
+  mkdir -p "$(dirname "$1")" 2>/dev/null || return 1
+  if { printf '%s\n' "$2" > "$1.new" && chmod 644 "$1.new" && mv -f "$1.new" "$1"; } 2>/dev/null; then return 0; fi
+  rm -f "$1.new" 2>/dev/null || true
+  return 1
+}
+# send_alert TEXT: 0 only when Telegram accepted the message.
+send_alert() {
+  local response
+  response=$(printf 'url = "%s"\n' "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" | curl -s --max-time 30 -K - \
+    -d "chat_id=${TELEGRAM_CHAT_ID}" -d "text=$1" -d "parse_mode=HTML") || return 1
+  [[ "$response" == *'"ok":true'* ]]
+}
+# alert_on_change STATE TEXT: send TEXT when STATE differs from the saved state. The state is saved only
+# after Telegram accepted the message, so the next run sends a failed alert again. When the state cannot
+# be saved (full disk), the alert comes again on each run until it can.
+alert_on_change() {
+  local previous
+  previous=$(cat "$STATE_FILE" 2>/dev/null || echo "none")
+  [[ "$1" == "$previous" ]] && return 0
+  if ! send_alert "$2"; then
+    echo "$(date): Telegram alert send failed; the next run tries again" >&2
+    return 0
+  fi
+  save_file "$STATE_FILE" "$1" || echo "$(date): cannot write $STATE_FILE; the next run sends this alert again" >&2
+}
+# <<< alert-send
+
 # --- Collect metrics ---
 alerts=()
 
@@ -274,9 +305,7 @@ ${containers_json}
 
 if [[ -n "${STATE_DIR:-}" ]]; then
   health_dir="${STATE_DIR}/host-health"
-  mkdir -p "$health_dir"
-  echo "$health_json" > "${health_dir}/health.json"
-  chmod 644 "${health_dir}/health.json"
+  save_file "${health_dir}/health.json" "$health_json" || echo "$(date): cannot write ${health_dir}/health.json" >&2
 fi
 
 # >>> security-section (test/cli/plugins/host-security.test.ts runs this block on its own)
@@ -654,9 +683,6 @@ plugin_alerts   # before the Telegram check too: plugin repairs must run without
 if ! $TELEGRAM_CONFIGURED; then exit 0; fi
 
 current_state=$(printf '%s\n' "${alerts[@]}" 2>/dev/null | sort | md5sum | cut -d' ' -f1)
-previous_state=$(cat "$STATE_FILE" 2>/dev/null || echo "none")
-[[ "$current_state" == "$previous_state" ]] && exit 0
-echo "$current_state" > "$STATE_FILE"
 
 if (( ${#alerts[@]} == 0 )); then
   message="VPS Recovery: ✅ All checks passed"
@@ -665,9 +691,6 @@ else
 $(printf '  - %s\n' "${alerts[@]}")"
 fi
 
-hostname=$(hostname)
-printf 'url = "%s"\n' "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" | curl -s -K - \
-  -d "chat_id=${TELEGRAM_CHAT_ID}" -d "text=${REPORT_TITLE:-$hostname}: ${message}" -d "parse_mode=HTML" \
-  | grep -q '"ok":true' || echo "$(date): Telegram alert send failed" >&2
+alert_on_change "$current_state" "${REPORT_TITLE:-$(hostname)}: ${message}"
 
 exit 0
