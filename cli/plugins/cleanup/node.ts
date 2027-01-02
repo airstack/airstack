@@ -13,7 +13,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { statfsSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { ROOT_ENV } from '../../node/root-env.js'
 import { readState, writeState } from '../../node/state.js'
 import { EXIT } from '../../lib/output.js'
@@ -25,8 +25,8 @@ export const REF = 'airstack/cleanup'
 export const UNIT = 'airstack-cleanup'
 const STATE_DIR = '/var/lib/airstack/cleanup'
 
-/** ok; failed (with an exit code); timeout; busy: another task runs; no-start: systemd did not start it. */
-export type Result = { kind: 'ok' } | { kind: 'timeout' } | { kind: 'busy' } | { kind: 'failed'; code: number } | { kind: 'no-start'; why: string }
+/** leftovers: the command was done, but systemd had to kill a process it left behind. busy: another task runs. no-start: systemd did not start it. */
+export type Result = { kind: 'ok'; leftovers?: boolean } | { kind: 'failed'; why: string } | { kind: 'busy' } | { kind: 'no-start'; why: string }
 
 /** What the last scheduled look or run saw. The check reads only this, so its lines change at most once per schedule. */
 export interface Saved {
@@ -34,6 +34,8 @@ export interface Saved {
   at?: string
   /** Why that run failed. Absent: it was good. */
   failed?: string
+  /** Set while a run is busy. Still there later: airstack was stopped, or the machine restarted, and nobody saw the result. */
+  started?: string
   /** Free bytes on /, and whether the task was due, at the last look. */
   free: number
   due: boolean
@@ -45,6 +47,8 @@ export interface CleanupSys {
   passwd(user: string): { uid: number; home: string } | undefined
   isDir(path: string): boolean
   diskFree(): number
+  /** True while a cleanup task runs on this machine. */
+  busy(): boolean
   exec(task: CleanupTask, home: string, log: string): Result
   readState(name: string): string | undefined
   writeState(name: string, text: string | undefined): boolean
@@ -57,28 +61,49 @@ export interface CleanupSys {
  * No login shell: its startup files can do anything (start another shell, wait for a terminal) and
  * differ per user. PATH is fixed instead: pmg's shims, the user's own tools, Homebrew, the system.
  */
-export function taskArgs(task: CleanupTask, home: string, log: string): string[] {
+export function taskArgs(task: CleanupTask, home: string, output: string): string[] {
   const path = [join(home, SHIM_SUBDIR), join(home, '.local/bin'), '/home/linuxbrew/.linuxbrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':')
   return [
     `--unit=${UNIT}`, '--wait', '--collect', '--service-type=exec', `--uid=${task.user}`,
     `--property=RuntimeMaxSec=${task.timeoutS}`, '--property=TimeoutStopSec=30', '--property=KillMode=control-group',
     '--property=Nice=19', '--property=IOSchedulingClass=idle',
-    '--property=StandardInput=null', `--property=StandardOutput=append:${log}`, `--property=StandardError=append:${log}`,
+    '--property=StandardInput=null', `--property=StandardOutput=${output}`, `--property=StandardError=${output}`,
+    '--property=IgnoreSIGPIPE=no', // systemd ignores it by default, and then "cmd | head" can fail
     `--setenv=PATH=${path}`, '--setenv=TERM=dumb', '--setenv=NO_COLOR=1',
     `--setenv=AIRSTACK_TASK_DIR=${task.dir}`, `--setenv=AIRSTACK_TASK_RUN=${task.run}`,
     '/bin/bash', '-c', 'cd -- "`printenv AIRSTACK_TASK_DIR`" && eval "`printenv AIRSTACK_TASK_RUN`"',
   ]
 }
 
-/** systemd-run's own messages (the task's output is in the log) and exit code -> the result. */
-export function parseResult(code: number, err: string): Result {
-  const m = err.match(/Finished with result: ([\w-]+)/)
-  if (!m) {
-    if (/already (loaded|exists)|has a fragment file/.test(err)) return { kind: 'busy' }
-    return { kind: 'no-start', why: err.trim().split('\n').pop()?.slice(0, 200) || `systemd-run exit ${code}` }
+/**
+ * systemd-run's own messages (the task's output is in the log) -> the result. Its exit code is not
+ * enough: it is 0 for a task that someone stopped. "ok" needs the line that says the command exited with 0.
+ * systemd 255 writes code=exited/status=0, 259 writes code=exited, status=0/SUCCESS.
+ */
+export function parseResult(text: string, seconds: number, limit: number): Result {
+  const result = text.match(/Finished with result: ([\w-]+)/)?.[1]
+  if (!result) {
+    if (/already (loaded|exists)|has a fragment file/.test(text)) return { kind: 'busy' }
+    const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('Running as unit'))
+    return { kind: 'no-start', why: (lines.find((l) => /fail|error/i.test(l)) ?? lines[0] ?? 'systemd-run gave no reason').slice(0, 200) }
   }
-  if (m[1] === 'timeout') return { kind: 'timeout' }
-  return m[1] === 'success' && code === 0 ? { kind: 'ok' } : { kind: 'failed', code: code || 1 }
+  if (result === 'timeout' && seconds >= limit) return { kind: 'failed', why: `stopped at its time limit (${limit} seconds)` }
+  const main = text.match(/terminated with: code=(\w+)(?:\/|, )status=(\w+)/)
+  if (!main) return { kind: 'failed', why: 'ended with an unknown result' }
+  if (main[1] !== 'exited') return { kind: 'failed', why: result === 'oom-kill' ? 'was killed: out of memory' : `was stopped by signal ${main[2]}` }
+  if (main[2] !== '0') return { kind: 'failed', why: `failed with exit ${main[2]}` }
+  if (result === 'success') return { kind: 'ok' }
+  // The command was done. systemd uses "timeout" too for a process in the background that did not stop.
+  return result === 'timeout' ? { kind: 'ok', leftovers: true } : { kind: 'failed', why: `failed (${result})` }
+}
+
+/** The log file, or the journal when its disk is almost full: a command that cannot print can fail before it cleans. */
+function outputTo(log: string): string {
+  try {
+    const s = statfsSync(dirname(log))
+    if (s.bavail * s.bsize < 100 * 1024 ** 2) return 'journal'
+  } catch { /* systemd reports the missing folder */ }
+  return `append:${log}`
 }
 
 export const realSys: CleanupSys = {
@@ -94,14 +119,21 @@ export const realSys: CleanupSys = {
     const s = statfsSync('/')
     return s.bavail * s.bsize
   },
+  busy() {
+    const r = spawnSync('systemctl', ['is-active', `${UNIT}.service`], { encoding: 'utf-8', env: ROOT_ENV })
+    return /^(active|activating|deactivating|reloading)/.test(r.stdout ?? '')
+  },
   exec(task, home, log) {
-    const r = spawnSync('systemd-run', taskArgs(task, home, log), { encoding: 'utf-8', env: ROOT_ENV, stdio: ['ignore', 'pipe', 'pipe'] })
-    return parseResult(r.status ?? 1, `${r.stdout ?? ''}\n${r.stderr ?? ''}${r.error ? String(r.error) : ''}`)
+    const from = performance.now()
+    const r = spawnSync('systemd-run', taskArgs(task, home, outputTo(log)), { encoding: 'utf-8', env: ROOT_ENV, stdio: ['ignore', 'pipe', 'pipe'] })
+    return parseResult(`${r.stdout ?? ''}\n${r.stderr ?? ''}${r.error ? String(r.error) : ''}`, (performance.now() - from) / 1000, task.timeoutS)
   },
   readState: (name) => readState(STATE_DIR, name),
   writeState: (name, text) => writeState(STATE_DIR, name, text),
   now: () => new Date(),
 }
+
+const LOST = 'did not finish (airstack or the machine stopped)'
 
 function saved(sys: CleanupSys, name: string): Saved | undefined {
   try {
@@ -130,7 +162,9 @@ function runTask(sys: CleanupSys, ctx: NodeCommandContext, t: CleanupTask, opts:
   const bad = problem(t)
   if (bad) { out.fail(`${t?.name ?? 'task'}: ${notRun(bad)}`); return }
   const before = sys.diskFree()
-  const last = saved(sys, t.name)
+  if (!opts.dryRun && sys.busy()) { out.info(`     ${t.name}: skipped, another cleanup task runs now (systemctl status ${UNIT})`); return }
+  const old = saved(sys, t.name)
+  const last: Saved | undefined = old?.started ? { ...old, at: old.started, failed: LOST } : old
   const save = (s: Omit<Saved, 'free'> & { free?: number }) => {
     if (opts.dryRun) return
     if (!sys.writeState(t.name, JSON.stringify({ free: before, ...s }))) out.warn(`${t.name}: could not save the result in ${STATE_DIR}`)
@@ -157,8 +191,13 @@ function runTask(sys: CleanupSys, ctx: NodeCommandContext, t: CleanupTask, opts:
     return
   }
   out.info(`     ${t.name}: starts as ${t.user} (/ has ${size(before)} free). Output: ${logFile(ctx)}`)
+  save({ at: last?.at, failed: last?.failed, due: true, started: sys.now().toISOString() })
   const r = sys.exec(t, pw.home, logFile(ctx))
-  if (r.kind === 'busy') { out.info(`     ${t.name}: skipped, another cleanup task runs now (systemctl status ${UNIT})`); return }
+  if (r.kind === 'busy') {
+    save({ at: last?.at, failed: last?.failed, due: true })
+    out.info(`     ${t.name}: skipped, another cleanup task runs now (systemctl status ${UNIT})`)
+    return
+  }
   if (r.kind === 'no-start') {
     out.fail(`${t.name}: did not start: ${r.why}`)
     failed('did not start')
@@ -167,13 +206,12 @@ function runTask(sys: CleanupSys, ctx: NodeCommandContext, t: CleanupTask, opts:
   const after = sys.diskFree()
   const space = `/ has ${size(after)} free now, ${after >= before ? `${size(after - before)} more` : `${size(before - after)} less`} than before`
   if (r.kind === 'ok') {
-    out.ok(`${t.name}: done (${space})`)
+    out.ok(`${t.name}: done (${space})${r.leftovers ? '. systemd killed a process that it left in the background' : ''}`)
     save({ at: sys.now().toISOString(), free: after, due: notDue(t.when, { diskFree: after }).length === 0 })
     return
   }
-  const why = r.kind === 'timeout' ? `stopped at its time limit (${t.timeoutS} seconds)` : `failed with exit ${r.code}`
-  out.fail(`${t.name}: ${why} (${space})`)
-  failed(why, after)
+  out.fail(`${t.name}: ${r.why} (${space})`)
+  failed(r.why, after)
 }
 
 export function makeNode(sys: CleanupSys = realSys): PluginNodeModule {
@@ -220,8 +258,10 @@ export function makeNode(sys: CleanupSys = realSys): PluginNodeModule {
         const bad = problem(t)
         const title = `cleanup (${t?.name ?? 'task'})`
         if (bad) { ctx.out.fail(`${title}: ${notRun(bad)}`); continue }
-        const last = saved(sys, t.name)
+        let last = saved(sys, t.name)
         if (!last) continue
+        // Longer ago than the time limit plus the stop time: no run can still be busy.
+        if (last.started && sys.now().getTime() - Date.parse(last.started) > (t.timeoutS + 120) * 1000) last = { ...last, at: last.started, failed: LOST }
         if (last.noDir) ctx.out.warn(`${title}: skipped, ${t.dir} does not exist. Fix dir, or remove the task`)
         else if (last.failed && last.due) {
           ctx.out.fail(`${title}: the last run ${last.failed}`)

@@ -69,13 +69,16 @@ Later versions can add conditions without a change to old files. These are ideas
 For a tool somewhere else, use its full path or set `PATH` in `run`. For Node.js from nvm, load nvm first:
 `run: . ~/.nvm/nvm.sh && just prune-worktrees`
 
+For the user's rootless Docker, set the socket: `run: DOCKER_HOST=unix:///run/user/$(id -u)/docker.sock docker …`
+
 At the time limit, systemd asks every process of the task to stop. After 30 seconds it kills them.
 Processes that the command leaves in the background stop when the command ends.
 
 Only one task runs at a time on a machine. A task that is due while another one runs is skipped until the next schedule.
 The log is `logs/cleanup.log` in the machine unit, with the output of the commands. `airstack/cron` rotates it.
 
-Ctrl-C on a manual `run` does not stop the task. Use `sudo systemctl stop airstack-cleanup`.
+Ctrl-C on a manual `run` does not stop the task. Use `sudo systemctl stop airstack-cleanup`. That counts as a failed run.
+When the log's disk has less than 100 MB free, the output goes to the journal: `journalctl -u airstack-cleanup`.
 
 The task must be safe to run at any time. airstack does not check what the command deletes.
 
@@ -99,11 +102,11 @@ run of the command itself for that.
 
 | Result | Line |
 |---|---|
-| The last run failed or reached its time limit | **fail**, until a good run or until the task is not due |
+| The last run failed, was stopped, reached its time limit, or its result is unknown | **fail**, until a good run or until the task is not due |
 | The last run was good, but `/` is still below the limit | **warn** |
 | `dir` does not exist | **warn** |
 | The task has a condition that this airstack does not know | **fail** |
 | The last run was good | **ok** (daily report only) |
 
-The lines change only after a scheduled run, so a disk near the limit does not send a message every 15 minutes.
+The lines change only after a run (scheduled or by hand), so a disk near the limit does not send a message every 15 minutes.
 Results are in `/var/lib/airstack/cleanup/` (root only, mode 700). Deploy warns when the machine has no `host_alerter` cron.

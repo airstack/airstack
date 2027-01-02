@@ -87,19 +87,20 @@ describe('cleanup plugin config', () => {
   })
 })
 
-const failed = (code: number): Result => ({ kind: 'failed', code })
+const failed = (code: number): Result => ({ kind: 'failed', why: `failed with exit ${code}` })
 function fake(o: { free?: number; result?: Result; frees?: number; uid?: number | null } = {}) {
   const state = new Map<string, string>()
   const ran: string[] = []
-  const f = { free: o.free ?? 50 * GB, result: o.result ?? ({ kind: 'ok' } as Result), frees: o.frees ?? 0, dir: true }
+  const f = { free: o.free ?? 50 * GB, result: o.result ?? ({ kind: 'ok' } as Result), frees: o.frees ?? 0, dir: true, busy: false, now: '2027-01-01T00:00:00Z', crash: false }
   const sys: CleanupSys = {
     passwd: (u) => (o.uid === null ? undefined : { home: `/home/${u}`, uid: o.uid ?? 1000 }),
     isDir: () => f.dir,
     diskFree: () => f.free,
-    exec: (t) => { ran.push(t.name); f.free += f.frees; return f.result },
+    busy: () => f.busy,
+    exec: (t) => { if (f.crash) throw new Error('killed'); ran.push(t.name); f.free += f.frees; return f.result },
     readState: (n) => state.get(n),
     writeState: (n, t) => { if (t === undefined) state.delete(n); else state.set(n, t); return true },
-    now: () => new Date('2027-01-01T00:00:00Z'),
+    now: () => new Date(f.now),
   }
   return { sys, state, ran, f }
 }
@@ -173,9 +174,29 @@ describe('cleanup run', () => {
   })
 
   it('another running task: skipped, and the last result stays', () => {
-    const s = fake({ result: { kind: 'busy' } })
+    const s = fake({ result: failed(3) })
+    call(s.sys, [limit], ['run'])
+    const before = JSON.parse(s.state.get('trees')!)
+    s.f.busy = true
+    expect(call(s.sys, [limit], ['run']).text).toContain('another cleanup task runs now')
+    s.f.busy = false
+    s.f.result = { kind: 'busy' } // it started between the look and the start
     expect(call(s.sys, [limit], ['run']).code).toBe(0)
-    expect(s.state.size).toBe(0)
+    expect(JSON.parse(s.state.get('trees')!)).toEqual(before)
+  })
+
+  it('airstack is killed during a run: the result is unknown, and that is a failure', () => {
+    const s = fake()
+    call(s.sys, [limit], ['run'])
+    s.f.crash = true
+    expect(() => call(s.sys, [limit], ['run'])).toThrow('killed')
+    expect(call(s.sys, [limit], 'check').text).not.toContain('did not finish') // it can still be busy
+    s.f.now = '2027-01-01T02:00:00Z'
+    expect(call(s.sys, [limit], 'check').text).toContain('fail cleanup (trees): the last run did not finish')
+    s.f.crash = false
+    s.f.frees = 100 * GB
+    call(s.sys, [limit], ['run'])
+    expect(call(s.sys, [limit], 'check').code).toBe(0)
   })
 
   it('a condition this airstack does not know: the task does not run, and fails', () => {
@@ -229,7 +250,7 @@ describe('cleanup check (alerts and daily report)', () => {
   })
 
   it('list shows if a task is due and its last result', () => {
-    const s = fake({ result: { kind: 'timeout' } })
+    const s = fake({ result: { kind: 'failed', why: 'stopped at its time limit (3600 seconds)' } })
     expect(call(s.sys, [limit], ['list']).text).toContain('trees (devuser): due; never ran')
     call(s.sys, [limit], ['run'])
     expect(call(s.sys, [limit], ['list']).text).toContain('stopped at its time limit (3600 seconds)')
@@ -237,7 +258,7 @@ describe('cleanup check (alerts and daily report)', () => {
 })
 
 describe('systemd-run', () => {
-  const args = (t: CleanupTask, home = '/home/devuser') => taskArgs(t, home, '/l/cleanup.log')
+  const args = (t: CleanupTask, home = '/home/devuser') => taskArgs(t, home, 'append:/l/cleanup.log')
 
   it('runs as the user, with a time limit for every process of the task, and no "$" that systemd would expand', () => {
     const a = args({ ...limit, run: 'echo hi' })
@@ -265,13 +286,23 @@ describe('systemd-run', () => {
     }
   })
 
-  it('reads the result from systemd-run (messages of systemd 255)', () => {
-    expect(parseResult(0, 'Running as unit: airstack-cleanup.service\nFinished with result: success\n')).toEqual({ kind: 'ok' })
-    expect(parseResult(201, 'Finished with result: exit-code\n')).toEqual({ kind: 'failed', code: 201 })
-    expect(parseResult(1, 'Finished with result: timeout\n')).toEqual({ kind: 'timeout' })
-    expect(parseResult(1, 'Finished with result: oom-kill\n')).toEqual({ kind: 'failed', code: 1 })
-    expect(parseResult(1, 'Failed to start transient service unit: Unit airstack-cleanup.service was already loaded or has a fragment file.\n')).toEqual({ kind: 'busy' })
-    expect(parseResult(1, 'Failed to connect to bus\n')).toEqual({ kind: 'no-start', why: 'Failed to connect to bus' })
+  it('reads the result from systemd-run (real output of systemd 255; the last form is from 259)', () => {
+    const p = (result: string, main: string, seconds = 5) => parseResult(`Running as unit: airstack-cleanup.service; invocation ID: 0f29\nFinished with result: ${result}\n${main && `Main processes terminated with: ${main}\n`}Service runtime: 1ms\n`, seconds, 60)
+    expect(p('success', 'code=exited/status=0')).toEqual({ kind: 'ok' })
+    expect(p('success', 'code=exited, status=0/SUCCESS')).toEqual({ kind: 'ok' })
+    expect(p('exit-code', 'code=exited/status=201')).toEqual({ kind: 'failed', why: 'failed with exit 201' })
+    expect(p('timeout', 'code=killed/status=TERM', 61)).toEqual({ kind: 'failed', why: 'stopped at its time limit (60 seconds)' })
+    // systemctl stop: systemd calls it a success
+    expect(p('success', 'code=killed/status=TERM')).toEqual({ kind: 'failed', why: 'was stopped by signal TERM' })
+    // the command was done, a process in the background was not
+    expect(p('timeout', 'code=exited/status=0', 35)).toEqual({ kind: 'ok', leftovers: true })
+    expect(p('timeout', 'code=exited/status=4', 35)).toEqual({ kind: 'failed', why: 'failed with exit 4' })
+    expect(p('oom-kill', 'code=killed/status=KILL')).toEqual({ kind: 'failed', why: 'was killed: out of memory' })
+    // systemd-run lost its connection while the task still runs
+    expect(p('success', '')).toEqual({ kind: 'failed', why: 'ended with an unknown result' })
+    expect(parseResult('Failed to start transient service unit: Unit airstack-cleanup.service was already loaded or has a fragment file.\n', 0, 60)).toEqual({ kind: 'busy' })
+    const nolog = 'Job for airstack-cleanup.service failed because the control process exited with error code.'
+    expect(parseResult(`${nolog}\nSee "systemctl status airstack-cleanup.service" and "journalctl -xeu airstack-cleanup.service" for details.\n`, 0, 60)).toEqual({ kind: 'no-start', why: nolog })
   })
 
   it('notDue: no when is always due', () => {
