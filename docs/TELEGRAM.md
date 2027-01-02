@@ -125,5 +125,5 @@ new message each time.
 `host_alerter_report` sends the daily summary.
 
 Both also run the checks of built-in plugins (`airstack machine plugin --checks`), for example
-`airstack/pmg` ([PMG.md](PMG.md)). The 15-minute run lets a plugin repair what its config allows.
+`airstack/pmg` ([PMG.md](PMG.md)) and `airstack/cleanup` ([CLEANUP.md](CLEANUP.md)). The 15-minute run lets a plugin repair what its config allows.
 The daily report adds the slower checks. `PLUGIN_CHECKS: "false"` in a cron's `env:` turns this off.

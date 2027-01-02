@@ -113,6 +113,7 @@ directory. Only built-in plugins can have node commands.
 | Plugin | Commands | Docs |
 |---|---|---|
 | `airstack/pmg` | `check` (reads), `doctor` (pmg installs its test packages as the user), `repair` (changes the user's pmg shims) | [PMG.md](../PMG.md) |
+| `airstack/cleanup` | `list` (reads), `run` (runs your cleanup commands, as their user) | [CLEANUP.md](../CLEANUP.md) |
 
 `check` and `report` show the fast plugin checks only. They leave out the slow ones (`--deep`, for
 example `pmg setup doctor`), so they stay quick. The daily report cron runs the slow ones.

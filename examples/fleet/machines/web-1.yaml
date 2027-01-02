@@ -65,6 +65,17 @@ plugins:
       host_cleanup:
         schedule: "4:00 AM"
 
+  # Your own cleanup commands, run as their user when / is low on space (docs/CLEANUP.md).
+  # airstack/cleanup:
+  #   schedule: "0 * * * *"
+  #   tasks:
+  #     app-worktrees:
+  #       user: devuser
+  #       dir: /home/devuser/app
+  #       run: just prune-worktrees
+  #       when: { disk: { freeBelow: 90GB } }
+  #       timeout: 45m
+
   # Cloudflare Tunnel: a cloudflared container in the machine project `airstack`.
   # You add the public hostnames (routes) in the Cloudflare dashboard. A route to the
   # hello stack: http://hello-whoami:8080
