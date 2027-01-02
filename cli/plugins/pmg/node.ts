@@ -16,6 +16,7 @@
 import { spawnSync } from 'node:child_process'
 import { accessSync, constants, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { ROOT_ENV } from '../../node/root-env.js'
 import { readState, writeState } from '../../node/state.js'
 import { EXIT } from '../../lib/output.js'
 import type { NodeCheckOptions, NodeCommandContext, PluginNodeModule } from '../../types.js'
@@ -119,7 +120,7 @@ export const realSys: PmgSys = {
     const env = [`HOME=${pw.home}`, `USER=${user}`, `LOGNAME=${user}`, `SHELL=${pw.shell}`, 'TERM=dumb', `PATH=${dirname(argv[0])}:/usr/local/bin:/usr/bin:/bin`]
     const cmd = login ? loginArgv(pw.shell, argv) : argv
     const r = spawnSync('runuser', ['-u', user, '--', 'env', '-i', ...env, ...cmd], {
-      encoding: 'utf-8', timeout: timeoutMs, cwd: pw.home, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf-8', timeout: timeoutMs, cwd: pw.home, env: ROOT_ENV, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
     })
     return { code: r.status ?? 1, out: r.stdout ?? '', err: r.stderr ?? (r.error ? String(r.error) : '') }
   },

@@ -8,6 +8,7 @@ All notable changes to airstack. Versions follow [semantic versioning](https://s
   for your own cleanup commands. Each task has a `user` (never root), a `dir` and a command.
   `when.disk.freeBelow: 90GB` runs it only when the disk is low. Failed tasks show in alerts and the
   daily report.
+- `airstack/pmg` checks find `runuser` under Ubuntu's cron, which has no `/usr/sbin` in `PATH`.
 - `host_alerter`: an alert that Telegram did not accept is now sent again on the next run. Before, the
   alerter saved the alert as sent first, so a failed alert was lost. A full disk no longer stops the
   run before the alert goes out. While the disk is full, the alert can come again every 15 minutes.

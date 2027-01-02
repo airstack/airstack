@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Output } from '../../../cli/lib/output'
 import { configWarnings, cronFile, parseConfig, parseSize, register } from '../../../cli/plugins/cleanup/index'
-import { LOCKED, makeNode, taskArgv, type CleanupSys } from '../../../cli/plugins/cleanup/node'
+import { makeNode, parseResult, taskArgs, type CleanupSys, type Result } from '../../../cli/plugins/cleanup/node'
 import { decodeTasks, encodeTasks, notDue, type CleanupTask } from '../../../cli/plugins/cleanup/tasks'
 import type { DeployContext, NodeCommandContext } from '../../../cli/types'
 
@@ -15,14 +15,17 @@ const cfg = (over: Record<string, unknown> = {}, top: Record<string, unknown> = 
 
 describe('cleanup plugin config', () => {
   it('parses a task; when is optional; the time limit defaults to 1 hour', () => {
-    expect(parseConfig(cfg())).toEqual({ schedule: '0 * * * *', timezone: '', tasks: [{ name: 'trees', ...task, timeoutS: 3600 }] })
+    expect(parseConfig(cfg())).toEqual({ schedule: '0 * * * *', tasks: [{ name: 'trees', ...task, timeoutS: 3600 }] })
     expect(parseConfig(cfg({ when: { disk: { freeBelow: '90GB' } }, timeout: '45m' })).tasks[0]).toMatchObject({ when: { disk: { freeBelow: 90 * GB } }, timeoutS: 2700 })
   })
 
   it('a clock time becomes a daily cron line', () => {
     expect(parseConfig(cfg({}, { schedule: '4:00 AM' })).schedule).toBe('0 4 * * *')
-    expect(() => parseConfig(cfg({}, { schedule: 'hourly' }))).toThrow(/schedule/)
-    expect(() => parseConfig(cfg({}, { schedule: '0 * * * * root rm' }))).toThrow(/schedule/)
+    for (const ok of ['*/15 * * * *', '5,35 1-5 * * 0-6', '0 4 * * 7']) expect(parseConfig(cfg({}, { schedule: ok })).schedule).toBe(ok)
+    // cron drops a file with a bad line and says nothing; a zone is ignored by Ubuntu's cron
+    for (const bad of ['hourly', '0 * * * * root rm', '99 * * * *', '0 24 * * *', '*/0 * * * *', '0 * * foo *', '0\n*\n* * *', '5-1 * * * *', '4:00 AM PST', '4:00 AM XYZ']) {
+      expect(() => parseConfig(cfg({}, { schedule: bad })), bad).toThrow(/schedule/)
+    }
   })
 
   it('unknown keys and conditions fail at every level, so nothing is ignored', () => {
@@ -76,23 +79,24 @@ describe('cleanup plugin config', () => {
       expect(decodeTasks(ctx.manifest.entries.CLEANUP_TASKS)[0].run).toBe(raw.tasks.trees.run)
       expect(ctx.registeredFiles.hostFiles).toEqual(['/etc/cron.d/airstack_cleanup_tasks'])
       const cron = readFileSync(join(dir, 'etc/cron.d/airstack_cleanup_tasks'), 'utf-8')
-      expect(cron).toBe(cronFile(parseConfig(raw), '/srv/airstack/machine', 'America/New_York'))
-      expect(cron).toContain('CRON_TZ=America/New_York\n0 * * * * root /usr/local/bin/airstack machine plugin airstack/cleanup run >> /srv/airstack/machine/logs/cleanup.log 2>&1\n')
+      expect(cron).toBe(cronFile(parseConfig(raw), '/srv/airstack/machine'))
+      expect(cron).toContain('\n0 * * * * root /usr/local/bin/airstack machine plugin airstack/cleanup run >> /srv/airstack/machine/logs/cleanup.log 2>&1\n')
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
 })
 
-function fake(o: { free?: number; code?: number; frees?: number; dir?: boolean; user?: boolean } = {}) {
+const failed = (code: number): Result => ({ kind: 'failed', code })
+function fake(o: { free?: number; result?: Result; frees?: number; uid?: number | null } = {}) {
   const state = new Map<string, string>()
   const ran: string[] = []
-  const f = { free: o.free ?? 50 * GB, code: o.code ?? 0, frees: o.frees ?? 0, dir: o.dir ?? true }
+  const f = { free: o.free ?? 50 * GB, result: o.result ?? ({ kind: 'ok' } as Result), frees: o.frees ?? 0, dir: true }
   const sys: CleanupSys = {
-    passwd: (u) => (o.user === false ? undefined : { home: `/home/${u}`, shell: '/bin/bash' }),
+    passwd: (u) => (o.uid === null ? undefined : { home: `/home/${u}`, uid: o.uid ?? 1000 }),
     isDir: () => f.dir,
     diskFree: () => f.free,
-    exec: (t) => { ran.push(t.name); f.free += f.frees; return f.code },
+    exec: (t) => { ran.push(t.name); f.free += f.frees; return f.result },
     readState: (n) => state.get(n),
     writeState: (n, t) => { if (t === undefined) state.delete(n); else state.set(n, t); return true },
     now: () => new Date('2027-01-01T00:00:00Z'),
@@ -103,7 +107,7 @@ const limit: CleanupTask = { name: 'trees', ...task, when: { disk: { freeBelow: 
 const always: CleanupTask = { name: 'always', ...task, timeoutS: 60 }
 function call(sys: CleanupSys, tasks: CleanupTask[], what: string[] | 'check') {
   const out = new Output(() => {})
-  const ctx = { manifest: { CLEANUP_TASKS: encodeTasks(tasks) }, out } as unknown as NodeCommandContext
+  const ctx = { manifest: { CLEANUP_TASKS: encodeTasks(tasks) }, out, unit: { dir: '/srv/airstack/machine' } } as unknown as NodeCommandContext
   const n = makeNode(sys)
   const code = what === 'check' ? (n.check!(ctx, { autoRepair: true, deep: false }), out.code()) : n.commands![what[0]].run(what.slice(1), ctx)
   return { code, text: out.lines.join('\n') }
@@ -126,7 +130,7 @@ describe('cleanup run', () => {
   })
 
   it('a failed task does not stop the next one, and the run exits 2', () => {
-    const s = fake({ code: 7 })
+    const s = fake({ result: failed(7) })
     const r = call(s.sys, [limit, always], ['run'])
     expect(s.ran).toEqual(['trees', 'always'])
     expect(r.code).toBe(2)
@@ -149,21 +153,41 @@ describe('cleanup run', () => {
     for (const bad of [['run', '--force'], ['run', 'nope'], ['run', '--all']]) expect(call(s.sys, [limit], bad).code).toBe(3)
   })
 
-  it('a missing dir skips the task and clears an old failure; a missing user fails', () => {
-    const s = fake({ code: 1 })
-    call(s.sys, [limit], ['run'])
-    expect(s.state.size).toBe(1)
+  it('a missing dir skips the task and warns until it is fixed', () => {
+    const s = fake()
     s.f.dir = false
-    expect(call(s.sys, [limit], ['run']).code).toBe(0)
-    expect(s.ran).toEqual(['trees'])
-    expect(s.state.size).toBe(0)
-    expect(call(fake({ user: false }).sys, [limit], ['run']).text).toContain('no user devuser')
+    expect(call(s.sys, [limit], ['run']).text).toContain('warn trees: skipped, /home/devuser/app does not exist')
+    expect(s.ran).toEqual([])
+    expect(call(s.sys, [limit], 'check').text).toContain('warn cleanup (trees): skipped, /home/devuser/app does not exist')
+    s.f.dir = true
+    call(s.sys, [limit], ['run'])
+    expect(call(s.sys, [limit], 'check').text).not.toContain('does not exist')
+  })
+
+  it('a missing user, and a user with uid 0 under another name, never run', () => {
+    const none = fake({ uid: null })
+    expect(call(none.sys, [limit], ['run']).text).toContain('no user devuser')
+    const root = fake({ uid: 0 })
+    expect(call(root.sys, [limit], ['run']).text).toContain('devuser is root')
+    expect([...none.ran, ...root.ran]).toEqual([])
   })
 
   it('another running task: skipped, and the last result stays', () => {
-    const s = fake({ code: LOCKED })
+    const s = fake({ result: { kind: 'busy' } })
     expect(call(s.sys, [limit], ['run']).code).toBe(0)
     expect(s.state.size).toBe(0)
+  })
+
+  it('a condition this airstack does not know: the task does not run, and fails', () => {
+    const s = fake()
+    const odd = [{ when: { every: '24h' } }, { when: { disk: { freeBelow: '20%' } } }, { when: { disk: { freeBelow: 1, path: '/x' } } }, { when: [] }, { when: null }, { when: {} }, { nice: 1 }]
+    for (const o of odd) {
+      const t = { ...limit, ...o } as unknown as CleanupTask
+      for (const what of [['run'], ['run', 'trees', '--force'], ['list'], 'check'] as const) {
+        expect(call(s.sys, [t], what as string[] | 'check').text, JSON.stringify(o)).toContain('this airstack does not run it')
+      }
+    }
+    expect(s.ran).toEqual([])
   })
 
   it('a manifest without tasks fails', () => {
@@ -174,58 +198,80 @@ describe('cleanup run', () => {
 
 describe('cleanup check (alerts and daily report)', () => {
   it('nothing before the first run; a failure stays until a good run', () => {
-    const s = fake({ code: 3, frees: 100 * GB })
+    const s = fake({ result: failed(3) })
     expect(call(s.sys, [limit], 'check')).toEqual({ code: 0, text: '' })
     call(s.sys, [limit], ['run'])
-    expect(call(s.sys, [limit], 'check').text).toContain('cleanup (trees): the last run failed with exit 3')
-    s.f.code = 0
-    call(s.sys, [limit], ['run', 'trees', '--force'])
-    expect(call(s.sys, [limit], 'check').code).toBe(0)
+    expect(call(s.sys, [limit], 'check').text).toContain('fail cleanup (trees): the last run failed with exit 3')
+    s.f.result = { kind: 'ok' }
+    s.f.frees = 100 * GB
+    call(s.sys, [limit], ['run'])
+    expect(call(s.sys, [limit], 'check')).toMatchObject({ code: 0, text: 'ok   cleanup (trees): the last run was ok' })
   })
 
-  it('warns when it ran and the disk is still low, but not when the disk filled again later', () => {
+  it('a failure is no alert any more when the disk has space again', () => {
+    const s = fake({ result: failed(3) })
+    call(s.sys, [limit], ['run'])
+    s.f.free = 200 * GB
+    call(s.sys, [limit], ['run'])
+    expect(s.ran).toEqual(['trees'])
+    expect(call(s.sys, [limit], 'check')).toMatchObject({ code: 0, text: 'ok   cleanup (trees): not due (the last run failed with exit 3)' })
+  })
+
+  it('warns when it ran and the disk is still low; the text changes only after a scheduled look', () => {
     const s = fake({ frees: GB })
     call(s.sys, [limit], ['run'])
-    expect(call(s.sys, [limit], 'check').text).toContain('it ran, but / still has less than 90 GB free')
+    const warn = call(s.sys, [limit], 'check').text
+    expect(warn).toContain('it ran, but / still has less than 90 GB free')
     s.f.free = 95 * GB
+    expect(call(s.sys, [limit], 'check').text).toBe(warn)
+    call(s.sys, [limit], ['run'])
     expect(call(s.sys, [limit], 'check').code).toBe(0)
-    const t = fake({ frees: 60 * GB })
-    call(t.sys, [limit], ['run'])
-    t.f.free = 80 * GB
-    expect(call(t.sys, [limit], 'check').code).toBe(0)
   })
 
   it('list shows if a task is due and its last result', () => {
-    const s = fake({ code: 124 })
+    const s = fake({ result: { kind: 'timeout' } })
     expect(call(s.sys, [limit], ['list']).text).toContain('trees (devuser): due; never ran')
     call(s.sys, [limit], ['run'])
     expect(call(s.sys, [limit], ['list']).text).toContain('stopped at its time limit (3600 seconds)')
   })
 })
 
-describe('taskArgv', () => {
-  it('never starts the command as root: runuser comes before the shell', () => {
-    const a = taskArgv(limit, { home: '/home/devuser', shell: '/usr/sbin/nologin' })
-    expect(a.indexOf('runuser')).toBeLessThan(a.indexOf('env'))
-    expect(a.slice(a.indexOf('runuser'), a.indexOf('runuser') + 4)).toEqual(['runuser', '-u', 'devuser', '--'])
-    expect(a.at(-5)).toBe('/bin/sh')
+describe('systemd-run', () => {
+  const args = (t: CleanupTask, home = '/home/devuser') => taskArgs(t, home, '/l/cleanup.log')
+
+  it('runs as the user, with a time limit for every process of the task, and no "$" that systemd would expand', () => {
+    const a = args({ ...limit, run: 'echo hi' })
+    expect(a).toEqual(expect.arrayContaining(['--unit=airstack-cleanup', '--uid=devuser', '--property=RuntimeMaxSec=3600', '--property=KillMode=control-group', '--property=StandardInput=null']))
+    expect(a.slice(a.indexOf('/bin/bash')).join(' ')).not.toMatch(/[$%]/)
+    expect(a.find((x) => x.startsWith('--setenv=PATH='))).toMatch(/^--setenv=PATH=\/home\/devuser\/\.local\/share\/safedep\/pmg\/bin:/)
   })
 
-  it('the shell part runs the command in the directory, with quotes, and returns its exit code', () => {
+  it('the script runs the command in the directory, with quotes, and returns its exit code', () => {
     const dir = mkdtempSync(join(tmpdir(), "clean up's-"))
     try {
       mkdirSync(join(dir, 'x'))
-      const a = taskArgv({ ...always, dir, run: `printf '%s|' "a b" *; exit 5` }, { home: dir, shell: '/bin/bash' })
-      const r = spawnSync('env', a.slice(a.indexOf('env') + 1), { encoding: 'utf-8' })
-      expect(r.stdout).toBe('a b|x|')
-      expect(r.status).toBe(5)
-      const gone = taskArgv({ ...always, dir: join(dir, 'gone'), run: 'echo ran' }, { home: dir, shell: '/bin/bash' })
-      const g = spawnSync('env', gone.slice(gone.indexOf('env') + 1), { encoding: 'utf-8' })
-      expect(g.stdout).toBe('')
-      expect(g.status).not.toBe(0)
+      const sh = (t: CleanupTask) => {
+        const a = args(t)
+        const env = Object.fromEntries(a.filter((x) => x.startsWith('--setenv=AIRSTACK_')).map((x) => x.slice(9).split(/=([\s\S]*)/).slice(0, 2)))
+        const [cmd, ...rest] = a.slice(a.indexOf('/bin/bash'))
+        return spawnSync(cmd, rest, { encoding: 'utf-8', env: { PATH: '/usr/bin:/bin', ...env } })
+      }
+      expect(sh({ ...always, dir, run: `printf '%s|' "a b" *\nexit 5` })).toMatchObject({ stdout: 'a b|x|', status: 5 })
+      const gone = sh({ ...always, dir: join(dir, 'gone'), run: 'echo ran' })
+      expect(gone.stdout).toBe('')
+      expect(gone.status).not.toBe(0)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('reads the result from systemd-run (messages of systemd 255)', () => {
+    expect(parseResult(0, 'Running as unit: airstack-cleanup.service\nFinished with result: success\n')).toEqual({ kind: 'ok' })
+    expect(parseResult(201, 'Finished with result: exit-code\n')).toEqual({ kind: 'failed', code: 201 })
+    expect(parseResult(1, 'Finished with result: timeout\n')).toEqual({ kind: 'timeout' })
+    expect(parseResult(1, 'Finished with result: oom-kill\n')).toEqual({ kind: 'failed', code: 1 })
+    expect(parseResult(1, 'Failed to start transient service unit: Unit airstack-cleanup.service was already loaded or has a fragment file.\n')).toEqual({ kind: 'busy' })
+    expect(parseResult(1, 'Failed to connect to bus\n')).toEqual({ kind: 'no-start', why: 'Failed to connect to bus' })
   })
 
   it('notDue: no when is always due', () => {

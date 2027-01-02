@@ -5,61 +5,87 @@
  *   run    run every task that is due (the cron calls this). --dry-run: say what would run.
  *          run <task>… limits it to those tasks. --force: run them even when they are not due.
  *
- * Tasks run one after the other, as their user, through the user's login shell (so Homebrew tools
- * and the like are on PATH), at low CPU and disk priority, with a time limit. A task that fails does
- * not stop the next one. Settings come from the machine manifest only (root-owned).
+ * Each task is a transient systemd service (systemd-run), one after the other. systemd starts it as the
+ * task's user with no terminal and a clean environment, and at the time limit it stops every process
+ * of the task, also one that ignores the signal or left the session. The service name is fixed, so
+ * only one task runs on a machine at a time. Settings come from the machine manifest only (root-owned).
  */
 
 import { spawnSync } from 'node:child_process'
 import { statfsSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { ROOT_ENV } from '../../node/root-env.js'
 import { readState, writeState } from '../../node/state.js'
 import { EXIT } from '../../lib/output.js'
 import type { NodeCommandContext, PluginNodeModule } from '../../types.js'
-import { decodeTasks, notDue, size, type CleanupTask } from './tasks.js'
+import { SHIM_SUBDIR } from '../pmg/node.js'
+import { decodeTasks, notDue, problem, size, type CleanupTask } from './tasks.js'
 
 export const REF = 'airstack/cleanup'
+export const UNIT = 'airstack-cleanup'
 const STATE_DIR = '/var/lib/airstack/cleanup'
-/** One cleanup task at a time on a machine, whoever starts it. /run is root's, so no user can hold it. */
-const LOCK = '/run/airstack-cleanup.lock'
-export const LOCKED = 201
 
-/** The last finished run of one task. */
-export interface LastRun { at: string; code: number; /** free bytes on / after it */ free: number }
+/** ok; failed (with an exit code); timeout; busy: another task runs; no-start: systemd did not start it. */
+export type Result = { kind: 'ok' } | { kind: 'timeout' } | { kind: 'busy' } | { kind: 'failed'; code: number } | { kind: 'no-start'; why: string }
+
+/** What the last scheduled look or run saw. The check reads only this, so its lines change at most once per schedule. */
+export interface Saved {
+  /** The last finished run. Absent: never ran. */
+  at?: string
+  /** Why that run failed. Absent: it was good. */
+  failed?: string
+  /** Free bytes on /, and whether the task was due, at the last look. */
+  free: number
+  due: boolean
+  noDir?: boolean
+}
 
 /** The system calls the commands make. Tests replace them. */
 export interface CleanupSys {
-  passwd(user: string): { home: string; shell: string } | undefined
+  passwd(user: string): { uid: number; home: string } | undefined
   isDir(path: string): boolean
   diskFree(): number
-  /** Runs the task, its output goes to ours. Exit code; 124 = time limit, LOCKED = another one runs. */
-  exec(task: CleanupTask, pw: { home: string; shell: string }): number
+  exec(task: CleanupTask, home: string, log: string): Result
   readState(name: string): string | undefined
   writeState(name: string, text: string | undefined): boolean
   now(): Date
 }
 
 /**
- * argv for one task. The command and its directory travel in the environment, so no shell has to
- * quote them. The login shell only starts bash, which then goes to the directory and runs the command.
+ * systemd-run arguments for one task. The command and its directory travel in the environment, and
+ * the script reads them with printenv: systemd expands '$' in arguments, so there is none.
+ * No login shell: its startup files can do anything (start another shell, wait for a terminal) and
+ * differ per user. PATH is fixed instead: pmg's shims, the user's own tools, Homebrew, the system.
  */
-export function taskArgv(task: CleanupTask, pw: { home: string; shell: string }): string[] {
-  const sh = /(^|\/)(bash|zsh|ksh|mksh|sh|dash|fish)$/.test(pw.shell) ? pw.shell : '/bin/sh'
+export function taskArgs(task: CleanupTask, home: string, log: string): string[] {
+  const path = [join(home, SHIM_SUBDIR), join(home, '.local/bin'), '/home/linuxbrew/.linuxbrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].join(':')
   return [
-    'flock', '-n', '-o', '-E', String(LOCKED), LOCK,
-    'timeout', '-k', '30', String(task.timeoutS),
-    'nice', '-n', '19', 'ionice', '-c', '3',
-    'runuser', '-u', task.user, '--',
-    'env', '-i', `HOME=${pw.home}`, `USER=${task.user}`, `LOGNAME=${task.user}`, `SHELL=${sh}`, 'TERM=dumb', 'NO_COLOR=1',
-    'PATH=/usr/local/bin:/usr/bin:/bin', `AIRSTACK_TASK_DIR=${task.dir}`, `AIRSTACK_TASK_RUN=${task.run}`,
-    sh, '-l', '-i', '-c', `exec /bin/bash -c 'cd -- "$AIRSTACK_TASK_DIR" && eval "$AIRSTACK_TASK_RUN"'`,
+    `--unit=${UNIT}`, '--wait', '--collect', '--service-type=exec', `--uid=${task.user}`,
+    `--property=RuntimeMaxSec=${task.timeoutS}`, '--property=TimeoutStopSec=30', '--property=KillMode=control-group',
+    '--property=Nice=19', '--property=IOSchedulingClass=idle',
+    '--property=StandardInput=null', `--property=StandardOutput=append:${log}`, `--property=StandardError=append:${log}`,
+    `--setenv=PATH=${path}`, '--setenv=TERM=dumb', '--setenv=NO_COLOR=1',
+    `--setenv=AIRSTACK_TASK_DIR=${task.dir}`, `--setenv=AIRSTACK_TASK_RUN=${task.run}`,
+    '/bin/bash', '-c', 'cd -- "`printenv AIRSTACK_TASK_DIR`" && eval "`printenv AIRSTACK_TASK_RUN`"',
   ]
+}
+
+/** systemd-run's own messages (the task's output is in the log) and exit code -> the result. */
+export function parseResult(code: number, err: string): Result {
+  const m = err.match(/Finished with result: ([\w-]+)/)
+  if (!m) {
+    if (/already (loaded|exists)|has a fragment file/.test(err)) return { kind: 'busy' }
+    return { kind: 'no-start', why: err.trim().split('\n').pop()?.slice(0, 200) || `systemd-run exit ${code}` }
+  }
+  if (m[1] === 'timeout') return { kind: 'timeout' }
+  return m[1] === 'success' && code === 0 ? { kind: 'ok' } : { kind: 'failed', code: code || 1 }
 }
 
 export const realSys: CleanupSys = {
   passwd(user) {
-    const r = spawnSync('getent', ['passwd', user], { encoding: 'utf-8' })
+    const r = spawnSync('getent', ['passwd', user], { encoding: 'utf-8', env: ROOT_ENV })
     const f = (r.stdout ?? '').trim().split(':')
-    return r.status === 0 && f.length >= 7 && f[5] ? { home: f[5], shell: f[6] || '/bin/sh' } : undefined
+    return r.status === 0 && f.length >= 7 && f[5] ? { uid: Number(f[2]), home: f[5] } : undefined
   },
   isDir(path) {
     try { return statSync(path).isDirectory() } catch { return false }
@@ -68,19 +94,19 @@ export const realSys: CleanupSys = {
     const s = statfsSync('/')
     return s.bavail * s.bsize
   },
-  exec(task, pw) {
-    const [cmd, ...args] = taskArgv(task, pw)
-    return spawnSync(cmd, args, { cwd: '/', stdio: ['ignore', 'inherit', 'inherit'] }).status ?? 1
+  exec(task, home, log) {
+    const r = spawnSync('systemd-run', taskArgs(task, home, log), { encoding: 'utf-8', env: ROOT_ENV, stdio: ['ignore', 'pipe', 'pipe'] })
+    return parseResult(r.status ?? 1, `${r.stdout ?? ''}\n${r.stderr ?? ''}${r.error ? String(r.error) : ''}`)
   },
   readState: (name) => readState(STATE_DIR, name),
   writeState: (name, text) => writeState(STATE_DIR, name, text),
   now: () => new Date(),
 }
 
-function lastRun(sys: CleanupSys, name: string): LastRun | undefined {
+function saved(sys: CleanupSys, name: string): Saved | undefined {
   try {
-    const v = JSON.parse(sys.readState(name) ?? '') as LastRun
-    return typeof v.code === 'number' ? v : undefined
+    const v = JSON.parse(sys.readState(name) ?? '') as Saved
+    return typeof v.free === 'number' ? v : undefined
   } catch {
     return undefined
   }
@@ -96,38 +122,58 @@ function load(ctx: NodeCommandContext): CleanupTask[] | undefined {
   }
 }
 
-function reason(code: number, t: CleanupTask): string {
-  if (code === 124) return `stopped at its time limit (${t.timeoutS} seconds)`
-  // timeout -k gives 137 too, when the command ignored the first signal
-  if (code === 137) return 'was killed (time limit or out of memory)'
-  return `failed with exit ${code}`
-}
+const logFile = (ctx: NodeCommandContext) => join(ctx.unit.dir, 'logs', 'cleanup.log')
+const notRun = (why: string) => `this airstack does not run it: ${why}. Deploy the machine with the same airstack version`
 
 function runTask(sys: CleanupSys, ctx: NodeCommandContext, t: CleanupTask, opts: { dryRun: boolean; force: boolean }): void {
   const { out } = ctx
+  const bad = problem(t)
+  if (bad) { out.fail(`${t?.name ?? 'task'}: ${notRun(bad)}`); return }
   const before = sys.diskFree()
-  const wait = opts.force ? [] : notDue(t.when, { diskFree: before })
-  if (wait.length) { out.info(`     ${t.name}: not due (${wait.join('; ')})`); return }
-  if (!sys.isDir(t.dir)) {
-    out.info(`     ${t.name}: skipped, ${t.dir} does not exist`)
-    if (!opts.dryRun) sys.writeState(t.name, undefined) // the folder is gone, so an old failure is too
+  const last = saved(sys, t.name)
+  const save = (s: Omit<Saved, 'free'> & { free?: number }) => {
+    if (opts.dryRun) return
+    if (!sys.writeState(t.name, JSON.stringify({ free: before, ...s }))) out.warn(`${t.name}: could not save the result in ${STATE_DIR}`)
+  }
+  const wait = notDue(t.when, { diskFree: before })
+  const noDir = !sys.isDir(t.dir)
+  if (noDir) {
+    out.warn(`${t.name}: skipped, ${t.dir} does not exist`)
+    save({ due: wait.length === 0, noDir })
+    return
+  }
+  if (wait.length && !opts.force) {
+    out.info(`     ${t.name}: not due (${wait.join('; ')})`)
+    save({ at: last?.at, failed: last?.failed, due: false })
     return
   }
   if (opts.dryRun) { out.ok(`${t.name}: would run as ${t.user} in ${t.dir}: ${t.run}`); return }
-  const save = (code: number, free: number) => {
-    const r: LastRun = { at: sys.now().toISOString(), code, free }
-    if (!sys.writeState(t.name, JSON.stringify(r))) out.warn(`${t.name}: could not save the result in ${STATE_DIR}`)
-  }
+  const failed = (why: string, free = before) => save({ at: sys.now().toISOString(), failed: why, free, due: true })
   const pw = sys.passwd(t.user)
-  if (!pw) { out.fail(`${t.name}: no user ${t.user} on this machine`); save(1, before); return }
-  out.info(`     ${t.name}: starts as ${t.user} (/ has ${size(before)} free)`)
-  const code = sys.exec(t, pw)
-  if (code === LOCKED) { out.info(`     ${t.name}: skipped, another cleanup task runs now`); return }
+  if (!pw || pw.uid === 0) {
+    const why = pw ? `${t.user} is root` : `no user ${t.user} on this machine`
+    out.fail(`${t.name}: ${why}`)
+    failed(why)
+    return
+  }
+  out.info(`     ${t.name}: starts as ${t.user} (/ has ${size(before)} free). Output: ${logFile(ctx)}`)
+  const r = sys.exec(t, pw.home, logFile(ctx))
+  if (r.kind === 'busy') { out.info(`     ${t.name}: skipped, another cleanup task runs now (systemctl status ${UNIT})`); return }
+  if (r.kind === 'no-start') {
+    out.fail(`${t.name}: did not start: ${r.why}`)
+    failed('did not start')
+    return
+  }
   const after = sys.diskFree()
-  save(code, after)
   const space = `/ has ${size(after)} free now, ${after >= before ? `${size(after - before)} more` : `${size(before - after)} less`} than before`
-  if (code === 0) out.ok(`${t.name}: done (${space})`)
-  else out.fail(`${t.name}: ${reason(code, t)} (${space})`)
+  if (r.kind === 'ok') {
+    out.ok(`${t.name}: done (${space})`)
+    save({ at: sys.now().toISOString(), free: after, due: notDue(t.when, { diskFree: after }).length === 0 })
+    return
+  }
+  const why = r.kind === 'timeout' ? `stopped at its time limit (${t.timeoutS} seconds)` : `failed with exit ${r.code}`
+  out.fail(`${t.name}: ${why} (${space})`)
+  failed(why, after)
 }
 
 export function makeNode(sys: CleanupSys = realSys): PluginNodeModule {
@@ -140,14 +186,15 @@ export function makeNode(sys: CleanupSys = realSys): PluginNodeModule {
           if (!tasks) return EXIT.FAIL
           const diskFree = sys.diskFree()
           for (const t of tasks) {
+            const bad = problem(t)
+            if (bad) { ctx.out.fail(`${t?.name ?? 'task'}: ${notRun(bad)}`); continue }
             const wait = notDue(t.when, { diskFree })
-            const last = lastRun(sys, t.name)
-            const due = wait.length ? `not due (${wait.join('; ')})` : 'due'
-            const was = !last ? 'never ran' : `last run ${last.at}: ${last.code === 0 ? 'ok' : reason(last.code, t)}`
-            ctx.out.info(`${t.name} (${t.user}): ${due}; ${was}`)
+            const last = saved(sys, t.name)
+            const due = !sys.isDir(t.dir) ? 'skipped, its dir does not exist' : wait.length ? `not due (${wait.join('; ')})` : 'due'
+            ctx.out.info(`${t.name} (${t.user}): ${due}; ${last?.at ? `last run ${last.at}: ${last.failed ?? 'ok'}` : 'never ran'}`)
             ctx.out.info(`     ${t.dir}: ${t.run}`)
           }
-          return EXIT.OK
+          return ctx.out.code()
         },
       },
       run: {
@@ -166,21 +213,22 @@ export function makeNode(sys: CleanupSys = realSys): PluginNodeModule {
         },
       },
     },
-    // Reads the saved results only. Line texts stay the same between runs: host_alerter sends a new
-    // alert when a text changes.
     check(ctx) {
       const tasks = load(ctx)
       if (!tasks) return
-      const diskFree = sys.diskFree()
       for (const t of tasks) {
-        const last = lastRun(sys, t.name)
+        const bad = problem(t)
+        const title = `cleanup (${t?.name ?? 'task'})`
+        if (bad) { ctx.out.fail(`${title}: ${notRun(bad)}`); continue }
+        const last = saved(sys, t.name)
         if (!last) continue
-        if (last.code !== 0) {
-          ctx.out.fail(`cleanup (${t.name}): the last run ${reason(last.code, t)}`)
+        if (last.noDir) ctx.out.warn(`${title}: skipped, ${t.dir} does not exist. Fix dir, or remove the task`)
+        else if (last.failed && last.due) {
+          ctx.out.fail(`${title}: the last run ${last.failed}`)
           ctx.out.next(`airstack machine plugin ${REF} run ${t.name} --force`)
-        } else if (t.when?.disk && last.free < t.when.disk.freeBelow && diskFree < t.when.disk.freeBelow) {
-          ctx.out.warn(`cleanup (${t.name}): it ran, but / still has less than ${size(t.when.disk.freeBelow)} free`)
-        } else ctx.out.ok(`cleanup (${t.name}): the last run was ok`)
+        } else if (last.failed) ctx.out.ok(`${title}: not due (the last run ${last.failed})`)
+        else if (last.at && last.due && t.when?.disk) ctx.out.warn(`${title}: it ran, but / still has less than ${size(t.when.disk.freeBelow)} free`)
+        else if (last.at) ctx.out.ok(`${title}: the last run was ok`)
       }
     },
   }
