@@ -271,12 +271,35 @@ if [ "${MAIL:-}" = "off" ]; then
   else
     fail "Mail server runs:${mail_running} (airstack deploy <machine> --install --step mail)"
   fi
-  ufw_rules="$(ufw status 2>/dev/null || true)"
-  if printf '%s\n' "${ufw_rules}" | grep -qE '^25/tcp +DENY' && printf '%s\n' "${ufw_rules}" | grep -qE '^25/tcp +REJECT OUT'; then
-    pass "Port 25 blocked in and out"
-  else
-    fail "Port 25 not blocked in and out (airstack deploy <machine> --install --step mail)"
+  if ss -tlnH 2>/dev/null | awk '{print $4}' | grep -qE '[:.]25$'; then
+    warn "A program listens on port 25: sudo ss -tlnp"
   fi
+  # The first rule for port 25 in each direction must be the block: UFW stops at the first match.
+  # "verbose" shows the ports of an app profile, e.g. 25/tcp (Postfix).
+  port25="$(ufw status verbose 2>/dev/null | awk '
+    { sub(/#.*/, "") }
+    match($0, / (ALLOW|LIMIT|DENY|REJECT) (IN|OUT)/) {
+      split(substr($0, RSTART + 1, RLENGTH - 1), act, " ")
+      ports = $1
+      if (ports ~ /\/udp$/) next
+      sub(/\/.*/, "", ports)
+      n = split(ports, p, ","); hit = 0
+      for (i = 1; i <= n; i++) {
+        if (split(p[i], r, ":") == 2) { if (r[1] + 0 <= 25 && r[2] + 0 >= 25) hit = 1 }
+        else if (p[i] == "25") hit = 1
+      }
+      key = act[2] (/\(v6\)/ ? "6" : "4")
+      if (!hit || key in first) next
+      if (act[1] == "ALLOW" || act[1] == "LIMIT") first[key] = "open"
+      else if ($0 !~ / on /) first[key] = "blocked"
+    }
+    END { print first["IN4"] "," first["OUT4"] "," first["IN6"] "," first["OUT6"] }' || true)"
+  case "${port25}" in
+    blocked,blocked,blocked,blocked) pass "Port 25 blocked in and out" ;;
+    *open*) fail "A UFW rule that allows port 25 comes before the block (airstack deploy <machine> --install --step mail)" ;;
+    blocked,blocked,*) warn "Port 25 blocked for IPv4 only: UFW has no IPv6 rules (IPV6= in /etc/default/ufw)" ;;
+    *) fail "Port 25 not blocked in and out (airstack deploy <machine> --install --step mail)" ;;
+  esac
   echo ""
 fi
 

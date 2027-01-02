@@ -178,11 +178,20 @@ port 25 on every address. `host.mail` says what airstack does with it:
 
 A plain deploy does not change it. Know these limits:
 
-- Cron can no longer mail the output of a job.
-- Containers in the root Docker daemon skip the UFW rules, so they can still use port 25.
-  Containers with host networking cannot.
-- `keep` does not turn mail on again. By hand: `sudo systemctl unmask postfix`,
-  `sudo ufw delete deny in 25/tcp`, `sudo ufw delete reject out 25/tcp`.
+- Cron can no longer mail the output of a job. The package stays installed, so such mail collects in
+  its queue (`/var/spool/postfix`). Nothing sends it.
+- Ports 465 and 587 stay open for outgoing mail. Apps use them to send through a mail provider.
+- Containers in the root Docker daemon skip the UFW rules, so port 25 stays open for them, in and out.
+  Containers with host networking cannot use it.
+- A mail server that you install later is not masked. Port 25 stays blocked. Run the step again.
+
+`keep` does not turn mail on again. To do that by hand (the service can also be `exim4` or `sendmail`):
+
+1. Postfix only: delete the old queue, or it is sent: `sudo postsuper -d ALL`.
+2. `sudo systemctl unmask postfix`
+3. `sudo systemctl enable --now postfix`
+4. `sudo ufw delete deny in 25/tcp`
+5. `sudo ufw delete reject out 25/tcp`
 
 ### Lockdown over Tailscale
 

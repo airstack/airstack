@@ -4,8 +4,7 @@ set -euo pipefail
 # Ubuntu's cronie package can pull in Postfix, which then listens on every address.
 #
 # Safe to run again. It removes no package and no queued mail.
-# Undo by hand: sudo systemctl unmask <service>; sudo ufw delete deny in 25/tcp;
-#               sudo ufw delete reject out 25/tcp
+# Undo by hand: docs/cli/deploy.md, "Mail".
 #
 # Output: SETUP_MAIL_OK on success
 
@@ -31,8 +30,12 @@ done
 
 echo "==> Blocking port 25..."
 CURRENT_STEP="UFW port 25"
-ufw deny in 25/tcp comment 'airstack mail off' >/dev/null
-ufw reject out 25/tcp comment 'airstack mail off' >/dev/null
+# UFW uses the first rule that matches, so the block goes before an older "allow 25" or "allow Postfix".
+# It skips a rule that exists, so delete ours first: that moves it to the top.
+ufw delete deny in 25/tcp >/dev/null 2>&1 || true
+ufw delete reject out 25/tcp >/dev/null 2>&1 || true
+ufw prepend deny in 25/tcp comment 'airstack mail off' >/dev/null
+ufw prepend reject out 25/tcp comment 'airstack mail off' >/dev/null
 echo "  UFW: 25/tcp blocked in and out"
 if ! ufw status | grep -q '^Status: active'; then
   echo "  WARNING: UFW is not active, so the rules do nothing yet (airstack deploy <machine> --install --step harden)" >&2
